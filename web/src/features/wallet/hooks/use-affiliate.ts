@@ -43,22 +43,28 @@ export function useAffiliate() {
   const { copyToClipboard } = useCopyToClipboard()
 
   // Fetch affiliate code
-  const fetchAffiliateCode = useCallback(async () => {
-    try {
-      setLoading(true)
-      const response = requireServerSuccess(await getAffiliateCode())
-
-      if (response.success && response.data) {
-        setAffiliateCode(response.data)
-        const link = generateAffiliateLink(response.data)
-        setAffiliateLink(link)
-      }
-    } catch (error) {
-      handleServerError(error)
-    } finally {
-      setLoading(false)
-    }
+  const fetchAffiliateCode = useCallback(() => {
+    return getAffiliateCode()
+      .then((result) => {
+        const response = requireServerSuccess(result)
+        if (response.success && response.data) {
+          setAffiliateCode(response.data)
+          const link = generateAffiliateLink(response.data)
+          setAffiliateLink(link)
+        }
+      })
+      .catch((error: unknown) => {
+        handleServerError(error)
+      })
+      .finally(() => {
+        setLoading(false)
+      })
   }, [])
+
+  const refetch = useCallback(() => {
+    setLoading(true)
+    return fetchAffiliateCode()
+  }, [fetchAffiliateCode])
 
   // Copy affiliate link
   const copyAffiliateLink = useCallback(() => {
@@ -90,7 +96,7 @@ export function useAffiliate() {
   }, [])
 
   useEffect(() => {
-    fetchAffiliateCode()
+    void fetchAffiliateCode()
   }, [fetchAffiliateCode])
 
   return {
@@ -100,6 +106,6 @@ export function useAffiliate() {
     transferring,
     copyAffiliateLink,
     transferQuota,
-    refetch: fetchAffiliateCode,
+    refetch,
   }
 }

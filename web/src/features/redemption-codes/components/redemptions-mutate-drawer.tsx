@@ -92,18 +92,17 @@ export function RedemptionsMutateDrawer({
 }: RedemptionsMutateDrawerProps) {
   const { t } = useTranslation()
   const isUpdate = !!currentRow
-  const redemptionId = currentRow?.id
+  const redemptionId = open ? currentRow?.id : undefined
   const { triggerRefresh } = useRedemptions()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [createdCodes, setCreatedCodes] = useState<RedemptionExportData | null>(
     null
   )
-  const [redemptionLoadState, setRedemptionLoadState] = useState<
-    'idle' | 'loading' | 'ready' | 'error'
-  >('idle')
-  const [loadedRedemption, setLoadedRedemption] = useState<Redemption | null>(
-    null
-  )
+  const [detail, setDetail] = useState<{
+    id: number
+    data: Redemption | null
+  }>()
+  if (detail && detail.id !== redemptionId) setDetail(undefined)
 
   const form = useForm<RedemptionFormValues>({
     resolver: zodResolver(getRedemptionFormSchema(t)),
@@ -112,25 +111,9 @@ export function RedemptionsMutateDrawer({
 
   // Load existing data when updating
   useEffect(() => {
-    if (!open) {
-      form.reset(REDEMPTION_FORM_DEFAULT_VALUES)
-      setRedemptionLoadState('idle')
-      setLoadedRedemption(null)
-      return
-    }
-
-    if (!isUpdate || redemptionId === undefined) {
-      form.reset(REDEMPTION_FORM_DEFAULT_VALUES)
-      setRedemptionLoadState('ready')
-      setLoadedRedemption(null)
-      return
-    }
-
-    let ignoreResult = false
-
     form.reset(REDEMPTION_FORM_DEFAULT_VALUES)
-    setRedemptionLoadState('loading')
-    setLoadedRedemption(null)
+    if (redemptionId === undefined) return
+    let ignoreResult = false
 
     void getRedemption(redemptionId)
       .then((result) => {
@@ -141,31 +124,31 @@ export function RedemptionsMutateDrawer({
           !result.data ||
           result.data.id !== redemptionId
         ) {
-          setRedemptionLoadState('error')
+          setDetail({ id: redemptionId, data: null })
           handleServerError(result, t('Failed to load'))
           return
         }
 
         form.reset(transformRedemptionToFormDefaults(result.data))
-        setLoadedRedemption(result.data)
-        setRedemptionLoadState('ready')
+        setDetail({ id: redemptionId, data: result.data })
       })
       .catch((error: unknown) => {
         if (ignoreResult) return
 
-        setRedemptionLoadState('error')
+        setDetail({ id: redemptionId, data: null })
         handleServerError(error)
       })
 
     return () => {
       ignoreResult = true
     }
-  }, [open, isUpdate, redemptionId, form, t])
+  }, [open, redemptionId, form, t])
 
+  const loadedRedemption = detail?.data
   const isUpdateReady =
     !isUpdate ||
-    (redemptionLoadState === 'ready' && loadedRedemption?.id === redemptionId)
-  const isLoadingRedemption = redemptionLoadState === 'loading'
+    (loadedRedemption != null && loadedRedemption.id === redemptionId)
+  const isLoadingRedemption = redemptionId !== undefined && !detail
 
   const onSubmit = async (data: RedemptionFormValues) => {
     if (isUpdate && (!currentRow || !loadedRedemption || !isUpdateReady)) {

@@ -48,6 +48,7 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
+import { useExpirationClock } from '@/hooks/use-expiration-clock'
 import { formatQuota } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { getServerMessage } from '@/lib/server-error-message'
@@ -72,11 +73,11 @@ interface Props {
 
 function SubscriptionStatusBadge(props: {
   sub: UserSubscriptionRecord['subscription']
+  now: number
   t: (key: string) => string
 }) {
-  // eslint-disable-next-line react-hooks/purity
-  const now = Date.now() / 1000
-  const isExpired = (props.sub.end_time || 0) > 0 && props.sub.end_time < now
+  const isExpired =
+    (props.sub.end_time || 0) > 0 && props.sub.end_time < props.now
   const isActive = props.sub.status === 'active' && !isExpired
   if (isActive) {
     return (
@@ -106,11 +107,21 @@ function SubscriptionStatusBadge(props: {
 }
 
 export function UserSubscriptionsDialog(props: Props) {
+  if (!props.open || !props.user?.id) return null
+  return <UserSubscriptions key={props.user.id} {...props} />
+}
+
+function UserSubscriptions(props: Props) {
   const { t } = useTranslation()
-  const [loading, setLoading] = useState(false)
+  const userId = props.user?.id
+  const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [plans, setPlans] = useState<PlanRecord[]>([])
   const [subs, setSubs] = useState<UserSubscriptionRecord[]>([])
+  const now =
+    useExpirationClock(
+      subs.map(({ subscription }) => subscription.end_time * 1000 + 1)
+    ) / 1000
   const [selectedPlanId, setSelectedPlanId] = useState<string>('')
   const [resetting, setResetting] = useState(false)
   const [advanceResetTime, setAdvanceResetTime] = useState(true)
@@ -131,37 +142,38 @@ export function UserSubscriptionsDialog(props: Props) {
     return map
   }, [plans])
 
-  const loadData = useCallback(async () => {
-    if (!props.user?.id) return
-    setLoading(true)
-    try {
-      const [plansRes, subsRes] = await Promise.all([
-        getAdminPlans(),
-        getUserSubscriptions(props.user.id),
-      ])
-      if (plansRes.success) {
-        setPlans(plansRes.data || [])
-      } else {
-        handleServerError(plansRes)
-      }
-      if (subsRes.success) {
-        setSubs(subsRes.data || [])
-      } else {
-        handleServerError(subsRes)
-      }
-    } catch (error) {
-      handleServerError(error, t('Loading failed'))
-    } finally {
-      setLoading(false)
-    }
-  }, [props.user?.id, t])
+  const loadData = useCallback(() => {
+    if (!userId) return
+    return Promise.all([getAdminPlans(), getUserSubscriptions(userId)])
+      .then(([plansRes, subsRes]) => {
+        if (plansRes.success) {
+          setPlans(plansRes.data || [])
+        } else {
+          handleServerError(plansRes)
+        }
+        if (subsRes.success) {
+          setSubs(subsRes.data || [])
+        } else {
+          handleServerError(subsRes)
+        }
+      })
+      .catch((error: unknown) => {
+        handleServerError(error, t('Loading failed'))
+      })
+      .finally(() => {
+        setLoading(false)
+      })
+  }, [userId, t])
 
   useEffect(() => {
-    if (props.open && props.user?.id) {
-      setSelectedPlanId('')
-      loadData()
-    }
-  }, [props.open, props.user?.id, loadData])
+    void loadData()
+  }, [loadData])
+
+  const refreshSubscriptions = async () => {
+    setLoading(true)
+    await loadData()
+    props.onSuccess?.()
+  }
 
   const handleCreate = async () => {
     if (!props.user?.id || !selectedPlanId) {
@@ -176,8 +188,7 @@ export function UserSubscriptionsDialog(props: Props) {
       if (res.success) {
         toast.success(getServerMessage(res.data) || t('Added successfully'))
         setSelectedPlanId('')
-        await loadData()
-        props.onSuccess?.()
+        await refreshSubscriptions()
       } else {
         handleServerError(res)
       }
@@ -195,8 +206,7 @@ export function UserSubscriptionsDialog(props: Props) {
         const res = await invalidateUserSubscription(confirmAction.subId)
         if (res.success) {
           toast.success(getServerMessage(res.data) || t('Has been invalidated'))
-          await loadData()
-          props.onSuccess?.()
+          await refreshSubscriptions()
         } else {
           handleServerError(res)
         }
@@ -204,8 +214,7 @@ export function UserSubscriptionsDialog(props: Props) {
         const res = await deleteUserSubscription(confirmAction.subId)
         if (res.success) {
           toast.success(t('Deleted'))
-          await loadData()
-          props.onSuccess?.()
+          await refreshSubscriptions()
         } else {
           handleServerError(res)
         }
@@ -231,8 +240,7 @@ export function UserSubscriptionsDialog(props: Props) {
             count: res.data?.reset_count || 0,
           })
         )
-        await loadData()
-        props.onSuccess?.()
+        await refreshSubscriptions()
       } else {
         handleServerError(res)
       }
@@ -311,7 +319,11 @@ export function UserSubscriptionsDialog(props: Props) {
                   id: 'status',
                   header: t('Status'),
                   cell: (record) => (
-                    <SubscriptionStatusBadge sub={record.subscription} t={t} />
+                    <SubscriptionStatusBadge
+                      sub={record.subscription}
+                      now={now}
+                      t={t}
+                    />
                   ),
                 },
                 {
@@ -351,7 +363,6 @@ export function UserSubscriptionsDialog(props: Props) {
                   cellClassName: 'text-right',
                   cell: (record) => {
                     const sub = record.subscription
-                    const now = Date.now() / 1000
                     const isExpired =
                       (sub.end_time || 0) > 0 && sub.end_time < now
                     const isActive = sub.status === 'active' && !isExpired

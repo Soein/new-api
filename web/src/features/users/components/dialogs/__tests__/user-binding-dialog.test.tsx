@@ -162,6 +162,42 @@ afterEach(() => {
 })
 
 describe('UserBindingDialog built-in bindings', () => {
+  test('ignores a late binding response after switching users', async () => {
+    const queryClient = createQueryClient()
+    queryClient.setQueryData(STATUS_QUERY_KEY, { github_oauth: true })
+    let finishFirst!: (value: { data: unknown }) => void
+    const first = new Promise<{ data: unknown }>((resolve) => {
+      finishFirst = resolve
+    })
+    apiClient.get = async (url) => {
+      if (url === '/api/user/7') return first
+      if (url === '/api/user/8') {
+        return {
+          data: { success: true, data: { id: 8, username: 'next-user' } },
+        }
+      }
+      if (url.endsWith('/oauth/bindings')) {
+        return { data: { success: true, data: [] } }
+      }
+      throw new Error(`Unexpected GET ${url}`)
+    }
+    const dialog = (userId: number) => (
+      <QueryClientProvider client={queryClient}>
+        <UsersProvider>
+          <UserBindingDialog open userId={userId} onOpenChange={vi.fn()} />
+        </UsersProvider>
+      </QueryClientProvider>
+    )
+    const view = render(dialog(7))
+    view.rerender(dialog(8))
+    await screen.findByText('next-user (ID: 8)')
+    await act(async () => {
+      finishFirst({ data: { success: true, data: user } })
+    })
+    expect(screen.getByText('next-user (ID: 8)')).toBeVisible()
+    expect(screen.queryByText('github-user')).not.toBeInTheDocument()
+  })
+
   test('submits every built-in provider type accepted by the backend', async () => {
     const deletedUrls: string[] = []
     apiClient.get = async (url) => {

@@ -55,6 +55,7 @@ export function ExportLogsDialog() {
   const { status } = useStatus()
   const [open, setOpen] = useState(false)
   const [range, setRange] = useState<{ start?: Date; end?: Date }>({})
+  const [validatedAt, setValidatedAt] = useState(0)
   const [exportedCount, setExportedCount] = useState<number | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
@@ -63,16 +64,17 @@ export function ExportLogsDialog() {
   const maxDays = status?.log_max_range_days || DEFAULT_MAX_RANGE_DAYS
   const startMs = range.start?.getTime()
   const endMs = range.end?.getTime()
-  let rangeError: string | null = null
-  if (startMs !== undefined && endMs !== undefined) {
-    if (endMs < startMs) {
-      rangeError = t('End time must be after start time')
-    } else if (Math.min(endMs, Date.now()) - startMs > maxDays * DAY_MS) {
-      rangeError = t('The time range cannot exceed {{days}} days', {
+  const validateRange = (now: number) => {
+    if (startMs === undefined || endMs === undefined) return null
+    if (endMs < startMs) return t('End time must be after start time')
+    if (Math.min(endMs, now) - startMs > maxDays * DAY_MS) {
+      return t('The time range cannot exceed {{days}} days', {
         days: maxDays,
       })
     }
+    return null
   }
+  const rangeError = validateRange(validatedAt)
   const exporting = exportedCount !== null
   const canExport =
     startMs !== undefined && endMs !== undefined && !rangeError && !exporting
@@ -80,6 +82,7 @@ export function ExportLogsDialog() {
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
       const defaults = getDefaultTimeRange()
+      setValidatedAt(Date.now())
       setRange({
         start: searchParams.startTime
           ? new Date(searchParams.startTime)
@@ -96,6 +99,9 @@ export function ExportLogsDialog() {
 
   const handleExport = async () => {
     if (!range.start || !range.end) return
+    const now = Date.now()
+    setValidatedAt(now)
+    if (validateRange(now)) return
     const controller = new AbortController()
     abortRef.current = controller
     const lines = [toCsvLine(getLogCsvHeader(isAdminView, t))]
@@ -177,7 +183,10 @@ export function ExportLogsDialog() {
         <CompactDateTimeRangePicker
           start={range.start}
           end={range.end}
-          onChange={setRange}
+          onChange={(next) => {
+            setRange(next)
+            setValidatedAt(Date.now())
+          }}
         />
         {rangeError && (
           <p role='alert' className='text-destructive text-sm'>

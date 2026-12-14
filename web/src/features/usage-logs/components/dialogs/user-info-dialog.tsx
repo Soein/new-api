@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Loader2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
@@ -43,39 +43,40 @@ function InfoItem({ label, value }: { label: string; value: string | number }) {
   )
 }
 
-export function UserInfoDialog({
-  userId,
-  open,
-  onOpenChange,
-}: UserInfoDialogProps) {
+export function UserInfoDialog(props: UserInfoDialogProps) {
+  if (!props.open) return null
+  return <UserInfoDetails key={props.userId} {...props} />
+}
+
+function UserInfoDetails({ userId, open, onOpenChange }: UserInfoDialogProps) {
   const { t } = useTranslation()
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(!!userId)
 
-  const fetchUserInfo = useCallback(
-    async (id: number) => {
-      setIsLoading(true)
-      try {
-        const result = await getUserInfo(id)
+  useEffect(() => {
+    if (!userId) return
+    let cancelled = false
+    void getUserInfo(userId)
+      .then((result) => {
+        if (cancelled) return
         if (result.success) {
           setUserInfo(result.data || null)
         } else {
           handleServerError(result, t('Failed to fetch user information'))
         }
-      } catch (error) {
-        handleServerError(error, t('Failed to fetch user information'))
-      } finally {
-        setIsLoading(false)
-      }
-    },
-    [t]
-  )
-
-  useEffect(() => {
-    if (open && userId) {
-      fetchUserInfo(userId)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          handleServerError(error, t('Failed to fetch user information'))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false)
+      })
+    return () => {
+      cancelled = true
     }
-  }, [open, userId, fetchUserInfo])
+  }, [userId, t])
 
   return (
     <Dialog

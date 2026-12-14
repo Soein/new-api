@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -36,9 +36,10 @@ export function ResetSubscriptionsDialog() {
   const plan = currentRow?.plan
   const planLabel = plan?.title || (plan?.id ? `#${plan.id}` : '-')
 
-  useEffect(() => {
-    if (isOpen) setAdvanceResetTime(true)
-  }, [isOpen])
+  const handleClose = () => {
+    setAdvanceResetTime(true)
+    setOpen(null)
+  }
 
   const handleConfirm = async () => {
     if (!plan?.id) return
@@ -54,7 +55,7 @@ export function ResetSubscriptionsDialog() {
           })
         )
         triggerRefresh()
-        setOpen(null)
+        handleClose()
       } else {
         handleServerError(res)
       }
@@ -68,7 +69,7 @@ export function ResetSubscriptionsDialog() {
   return (
     <ConfirmDialog
       open={isOpen}
-      onOpenChange={(nextOpen) => !nextOpen && setOpen(null)}
+      onOpenChange={(nextOpen) => !nextOpen && handleClose()}
       title={t('Reset subscription quota')}
       desc={t('Reset all active subscriptions under {{plan}}?', {
         plan: planLabel,

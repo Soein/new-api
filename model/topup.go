@@ -12,16 +12,48 @@ import (
 )
 
 type TopUp struct {
-	Id              int     `json:"id"`
-	UserId          int     `json:"user_id" gorm:"index"`
-	Amount          int64   `json:"amount"`
-	Money           float64 `json:"money"`
-	TradeNo         string  `json:"trade_no" gorm:"unique;type:varchar(255);index"`
-	PaymentMethod   string  `json:"payment_method" gorm:"type:varchar(50)"`
-	PaymentProvider string  `json:"payment_provider" gorm:"type:varchar(50);default:''"`
-	CreateTime      int64   `json:"create_time"`
-	CompleteTime    int64   `json:"complete_time"`
-	Status          string  `json:"status"`
+	Id                int     `json:"id"`
+	UserId            int     `json:"user_id" gorm:"index"`
+	Amount            int64   `json:"amount"`
+	Money             float64 `json:"money"`
+	TradeNo           string  `json:"trade_no" gorm:"unique;type:varchar(255);index"`
+	StripeSessionHash string  `json:"-" gorm:"type:varchar(64);<-:create"`
+	PaymentMethod     string  `json:"payment_method" gorm:"type:varchar(50)"`
+	PaymentProvider   string  `json:"payment_provider" gorm:"type:varchar(50);default:''"`
+	CreateTime        int64   `json:"create_time"`
+	CompleteTime      int64   `json:"complete_time"`
+	Status            string  `json:"status"`
+}
+
+// StripeCheckoutOrder contains only the fields needed to authenticate a Stripe
+// callback. A subscription also creates a top-up receipt, so always look up the
+// order for the Checkout mode, never a receipt in the other table.
+type StripeCheckoutOrder struct {
+	TradeNo, StripeSessionHash, Status string
+	CreateTime, Amount                 int64
+	PlanId                             int
+}
+
+// FindStripeCheckoutOrder distinguishes an unrelated Checkout Session (nil,
+// nil) from a database outage, when Stripe must retry delivery.
+func FindStripeCheckoutOrder(tradeNo string, subscription bool) (*StripeCheckoutOrder, error) {
+	var order StripeCheckoutOrder
+	fields := []string{"trade_no", "stripe_session_hash", "status", "create_time"}
+	query := DB.Model(&TopUp{})
+	if subscription {
+		query = DB.Model(&SubscriptionOrder{})
+		fields = append(fields, "plan_id")
+	} else {
+		fields = append(fields, "amount")
+	}
+	err := query.Select(fields).Where("trade_no = ? AND payment_provider = ?", tradeNo, PaymentProviderStripe).Take(&order).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && order.TradeNo != tradeNo) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &order, nil
 }
 
 const (

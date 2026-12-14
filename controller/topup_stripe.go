@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -112,16 +113,17 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		return
 	}
 
-	referenceId := stripeTradeNo(checkout.ID)
+	referenceId := checkout.ClientReferenceID
 	topUp := &model.TopUp{
-		UserId:          id,
-		Amount:          req.Amount,
-		Money:           chargedMoney,
-		TradeNo:         referenceId,
-		PaymentMethod:   model.PaymentMethodStripe,
-		PaymentProvider: model.PaymentProviderStripe,
-		CreateTime:      time.Now().Unix(),
-		Status:          common.TopUpStatusPending,
+		UserId:            id,
+		Amount:            req.Amount,
+		Money:             chargedMoney,
+		TradeNo:           referenceId,
+		StripeSessionHash: stripeTradeNo(checkout.ID),
+		PaymentMethod:     model.PaymentMethodStripe,
+		PaymentProvider:   model.PaymentProviderStripe,
+		CreateTime:        time.Now().Unix(),
+		Status:            common.TopUpStatusPending,
 	}
 	err = topUp.Insert()
 	if err != nil {
@@ -174,7 +176,6 @@ func StripeWebhook(c *gin.Context) {
 	}
 
 	signature := c.GetHeader("Stripe-Signature")
-	logger.LogInfo(ctx, common.LogText("Stripe webhook received request path=%q client_ip=%s signature=%q body=%q", c.Request.RequestURI, c.ClientIP(), signature, string(payload)))
 	event, err := webhook.ConstructEventWithOptions(payload, signature, setting.StripeWebhookSecret, webhook.ConstructEventOptions{
 		IgnoreAPIVersionMismatch: true,
 	})
@@ -187,164 +188,197 @@ func StripeWebhook(c *gin.Context) {
 
 	callerIp := c.ClientIP()
 	logger.LogInfo(ctx, common.LogText("Stripe webhook signature verified event_type=%s client_ip=%s path=%q", string(event.Type), callerIp, c.Request.RequestURI))
-	// A Stripe signature does not make a payer-supplied client_reference_id authoritative.
-	if event.Data == nil {
+	// Only the signed Checkout snapshot can select an order. A Payment Link
+	// can carry an arbitrary client_reference_id chosen by its visitor.
+	switch event.Type {
+	case stripe.EventTypeCheckoutSessionCompleted, stripe.EventTypeCheckoutSessionAsyncPaymentSucceeded,
+		stripe.EventTypeCheckoutSessionAsyncPaymentFailed, stripe.EventTypeCheckoutSessionExpired:
+	default:
+		c.Status(http.StatusOK)
+		return
+	}
+	var checkout stripe.CheckoutSession
+	if event.Data == nil || common.Unmarshal(event.Data.Raw, &checkout) != nil ||
+		checkout.Object != "checkout.session" || !strings.HasPrefix(checkout.ID, "cs_") {
 		c.AbortWithStatus(http.StatusBadRequest)
 		return
 	}
-	sessionID, _ := event.Data.Object["id"].(string)
-	tradeNo := stripeTradeNo(sessionID)
-	switch event.Type {
-	case stripe.EventTypeCheckoutSessionCompleted:
-		sessionCompleted(ctx, event, tradeNo, callerIp)
-	case stripe.EventTypeCheckoutSessionExpired:
-		sessionExpired(ctx, event, tradeNo)
-	case stripe.EventTypeCheckoutSessionAsyncPaymentSucceeded:
-		sessionAsyncPaymentSucceeded(ctx, event, tradeNo, callerIp)
-	case stripe.EventTypeCheckoutSessionAsyncPaymentFailed:
-		sessionAsyncPaymentFailed(ctx, tradeNo, callerIp)
-	default:
-		logger.LogInfo(ctx, common.LogText("Stripe webhook ignored event event_type=%s client_ip=%s", string(event.Type), callerIp))
+	if checkout.PaymentLink != nil || checkout.Mode == stripe.CheckoutSessionModeSetup {
+		c.Status(http.StatusOK)
+		return
 	}
 
+	switch event.Type {
+	case stripe.EventTypeCheckoutSessionCompleted, stripe.EventTypeCheckoutSessionAsyncPaymentSucceeded:
+		if checkout.Status != stripe.CheckoutSessionStatusComplete || checkout.PaymentStatus != stripe.CheckoutSessionPaymentStatusPaid {
+			// A delayed payment gets a separate async result.
+			c.Status(http.StatusOK)
+			return
+		}
+	case stripe.EventTypeCheckoutSessionExpired:
+		if checkout.Status != stripe.CheckoutSessionStatusExpired {
+			c.Status(http.StatusOK)
+			return
+		}
+	case stripe.EventTypeCheckoutSessionAsyncPaymentFailed:
+		if checkout.PaymentStatus == stripe.CheckoutSessionPaymentStatusPaid {
+			c.Status(http.StatusOK)
+			return
+		}
+	}
+
+	tradeNo, err := resolveStripeCheckout(ctx, &checkout)
+	if err != nil {
+		logger.LogError(ctx, common.LogText("Stripe order verification failed, retry delivery event_id=%s", event.ID))
+		c.AbortWithStatus(http.StatusServiceUnavailable)
+		return
+	}
+	if tradeNo == "" {
+		// Other applications can share this Stripe account.
+		c.Status(http.StatusOK)
+		return
+	}
+
+	LockOrder(tradeNo)
+	defer UnlockOrder(tradeNo)
+	subscription := checkout.Mode == stripe.CheckoutSessionModeSubscription
+	switch event.Type {
+	case stripe.EventTypeCheckoutSessionExpired, stripe.EventTypeCheckoutSessionAsyncPaymentFailed:
+		if subscription {
+			err = model.ExpireSubscriptionOrder(tradeNo, model.PaymentProviderStripe)
+		} else {
+			status := common.TopUpStatusExpired
+			if event.Type == stripe.EventTypeCheckoutSessionAsyncPaymentFailed {
+				status = common.TopUpStatusFailed
+			}
+			err = model.UpdatePendingTopUpStatus(tradeNo, model.PaymentProviderStripe, status)
+		}
+	default:
+		customerID := ""
+		if checkout.Customer != nil {
+			customerID = checkout.Customer.ID
+		}
+		if subscription {
+			detail := common.GetJsonString(map[string]any{
+				"customer":     customerID,
+				"amount_total": strconv.FormatInt(checkout.AmountTotal, 10),
+				"currency":     strings.ToUpper(string(checkout.Currency)),
+				"event_type":   string(event.Type),
+			})
+			err = model.CompleteSubscriptionOrder(tradeNo, detail, model.PaymentProviderStripe, "")
+		} else {
+			err = model.Recharge(tradeNo, customerID, callerIp)
+		}
+	}
+	if err != nil {
+		logger.LogError(ctx, common.LogText("Stripe order update failed, retry delivery trade_no=%s event_id=%s", tradeNo, event.ID))
+		c.AbortWithStatus(http.StatusServiceUnavailable)
+		return
+	}
+	logger.LogInfo(ctx, common.LogText("Stripe order processed trade_no=%s event_type=%s", tradeNo, string(event.Type)))
 	c.Status(http.StatusOK)
 }
 
-func sessionCompleted(ctx context.Context, event stripe.Event, referenceId, callerIp string) {
-	customerId := event.GetObjectValue("customer")
-	status := event.GetObjectValue("status")
-	if "complete" != status {
-		logger.LogWarn(ctx, common.LogText("Stripe checkout.completed has unexpected status, ignored trade_no=%s status=%s client_ip=%s", referenceId, status, callerIp))
-		return
+const stripeOrderPrefix = "stripe_order_"
+
+// resolveStripeCheckout accepts three generations of pending orders. The
+// digest-only generation never used a client reference. For newer orders the
+// reference is a lookup hint, and the immutable local binding must match.
+// Empty results acknowledge unrelated or already processed events. Errors
+// ask Stripe to retry instead of acknowledging a payment we could not verify.
+func resolveStripeCheckout(ctx context.Context, checkout *stripe.CheckoutSession) (string, error) {
+	subscription := checkout.Mode == stripe.CheckoutSessionModeSubscription
+	digest := stripeTradeNo(checkout.ID)
+	ref := checkout.ClientReferenceID
+	if suffix, ok := strings.CutPrefix(ref, stripeOrderPrefix); ok {
+		if len(suffix) != 32 {
+			return "", nil
+		}
+		if _, err := hex.DecodeString(suffix); err != nil {
+			return "", nil
+		}
+		order, err := model.FindStripeCheckoutOrder(ref, subscription)
+		if err != nil {
+			return "", err
+		}
+		if order == nil {
+			return "", errors.New("Stripe order not yet available")
+		}
+		if order.StripeSessionHash != digest || order.Status != common.TopUpStatusPending {
+			return "", nil
+		}
+		return ref, nil
 	}
 
-	paymentStatus := event.GetObjectValue("payment_status")
-	if paymentStatus != "paid" {
-		logger.LogInfo(ctx, common.LogText("Stripe Checkout payment not completed, waiting for async result trade_no=%s payment_status=%s client_ip=%s", referenceId, paymentStatus, callerIp))
-		return
-	}
-
-	fulfillOrder(ctx, event, referenceId, customerId, callerIp)
-}
-
-// sessionAsyncPaymentSucceeded handles delayed payment methods (bank transfer, SEPA, etc.)
-// that confirm payment after the checkout session completes.
-func sessionAsyncPaymentSucceeded(ctx context.Context, event stripe.Event, referenceId, callerIp string) {
-	customerId := event.GetObjectValue("customer")
-	logger.LogInfo(ctx, common.LogText("Stripe async payment succeeded trade_no=%s client_ip=%s", referenceId, callerIp))
-
-	fulfillOrder(ctx, event, referenceId, customerId, callerIp)
-}
-
-// sessionAsyncPaymentFailed marks orders as failed when delayed payment methods
-// ultimately fail (e.g. bank transfer not received, SEPA rejected).
-func sessionAsyncPaymentFailed(ctx context.Context, referenceId, callerIp string) {
-	logger.LogWarn(ctx, common.LogText("Stripe async payment failed trade_no=%s client_ip=%s", referenceId, callerIp))
-
-	if len(referenceId) == 0 {
-		logger.LogWarn(ctx, common.LogText("Stripe async payment failed event missing order number client_ip=%s", callerIp))
-		return
-	}
-
-	LockOrder(referenceId)
-	defer UnlockOrder(referenceId)
-
-	topUp := model.GetTopUpByTradeNo(referenceId)
-	if topUp == nil {
-		logger.LogWarn(ctx, common.LogText("Stripe async payment failed but local order not found trade_no=%s client_ip=%s", referenceId, callerIp))
-		return
-	}
-
-	if topUp.PaymentProvider != model.PaymentProviderStripe {
-		logger.LogWarn(ctx, common.LogText("Stripe async payment failed but order payment gateway mismatch trade_no=%s payment_provider=%s client_ip=%s", referenceId, topUp.PaymentProvider, callerIp))
-		return
-	}
-
-	if topUp.Status != common.TopUpStatusPending {
-		logger.LogInfo(ctx, common.LogText("Stripe async payment failed but order not pending, ignored trade_no=%s status=%s client_ip=%s", referenceId, topUp.Status, callerIp))
-		return
-	}
-
-	topUp.Status = common.TopUpStatusFailed
-	if err := topUp.Update(); err != nil {
-		logger.LogError(ctx, common.LogText("Stripe failed to mark top-up order as failed trade_no=%s client_ip=%s error=%q", referenceId, callerIp, err.Error()))
-		return
-	}
-	logger.LogInfo(ctx, common.LogText("Stripe top-up order marked as failed trade_no=%s client_ip=%s", referenceId, callerIp))
-}
-
-// fulfillOrder is the shared logic for crediting quota after payment is confirmed.
-func fulfillOrder(ctx context.Context, event stripe.Event, referenceId string, customerId string, callerIp string) {
-	if len(referenceId) == 0 {
-		logger.LogWarn(ctx, common.LogText("Stripe order completion missing order number client_ip=%s", callerIp))
-		return
-	}
-
-	LockOrder(referenceId)
-	defer UnlockOrder(referenceId)
-	payload := map[string]any{
-		"customer":     customerId,
-		"amount_total": event.GetObjectValue("amount_total"),
-		"currency":     strings.ToUpper(event.GetObjectValue("currency")),
-		"event_type":   string(event.Type),
-	}
-	if err := model.CompleteSubscriptionOrder(referenceId, common.GetJsonString(payload), model.PaymentProviderStripe, ""); err == nil {
-		logger.LogInfo(ctx, common.LogText("Stripe subscription order processed trade_no=%s event_type=%s client_ip=%s", referenceId, string(event.Type), callerIp))
-		return
-	} else if err != nil && !errors.Is(err, model.ErrSubscriptionOrderNotFound) {
-		logger.LogError(ctx, common.LogText("Stripe subscription order processing failed trade_no=%s event_type=%s client_ip=%s error=%q", referenceId, string(event.Type), callerIp, err.Error()))
-		return
-	}
-
-	err := model.Recharge(referenceId, customerId, callerIp)
+	order, err := model.FindStripeCheckoutOrder(digest, subscription)
 	if err != nil {
-		logger.LogError(ctx, common.LogText("Stripe top-up processing failed trade_no=%s event_type=%s client_ip=%s error=%q", referenceId, string(event.Type), callerIp, err.Error()))
-		return
+		return "", err
+	}
+	if order != nil {
+		if order.Status != common.TopUpStatusPending {
+			return "", nil
+		}
+		return digest, nil
 	}
 
-	total, _ := strconv.ParseFloat(event.GetObjectValue("amount_total"), 64)
-	currency := strings.ToUpper(event.GetObjectValue("currency"))
-	logger.LogInfo(ctx, common.LogText("Stripe top-up succeeded trade_no=%s amount_total=%.2f currency=%s event_type=%s client_ip=%s", referenceId, total/100, currency, string(event.Type), callerIp))
-}
-
-func sessionExpired(ctx context.Context, event stripe.Event, referenceId string) {
-	status := event.GetObjectValue("status")
-	if "expired" != status {
-		logger.LogWarn(ctx, common.LogText("Stripe checkout.expired has unexpected status, ignored trade_no=%s status=%s", referenceId, status))
-		return
+	// Pre-migration orders stored no Session ID. Verify their exact legacy
+	// reference, mode and purchased items using the merchant API before any
+	// change to payment state, including expiration or delayed failure.
+	prefix := "ref_"
+	if subscription {
+		prefix = "sub_ref_"
+	}
+	suffix, ok := strings.CutPrefix(ref, prefix)
+	if !ok || len(suffix) != 40 || (!subscription && checkout.Mode != stripe.CheckoutSessionModePayment) {
+		return "", nil
+	}
+	if _, err := hex.DecodeString(suffix); err != nil {
+		return "", nil
+	}
+	order, err = model.FindStripeCheckoutOrder(ref, subscription)
+	if err != nil || order == nil || order.Status != common.TopUpStatusPending || order.StripeSessionHash != "" {
+		return "", err
 	}
 
-	if len(referenceId) == 0 {
-		logger.LogWarn(ctx, common.LogText("Stripe checkout.expired missing order number"))
-		return
+	priceID, quantity := setting.StripePriceId, order.Amount
+	if subscription {
+		plan, err := model.GetSubscriptionPlanById(order.PlanId)
+		if err != nil {
+			return "", err
+		}
+		priceID, quantity = plan.StripePriceId, 1
 	}
-
-	// Subscription order expiration
-	LockOrder(referenceId)
-	defer UnlockOrder(referenceId)
-	if err := model.ExpireSubscriptionOrder(referenceId, model.PaymentProviderStripe); err == nil {
-		logger.LogInfo(ctx, common.LogText("Stripe subscription order expired trade_no=%s", referenceId))
-		return
-	} else if err != nil && !errors.Is(err, model.ErrSubscriptionOrderNotFound) {
-		logger.LogError(ctx, common.LogText("Stripe subscription order expiry processing failed trade_no=%s error=%q", referenceId, err.Error()))
-		return
+	// The previous gateway inserted the order immediately after creating
+	// Checkout. Compare creation times, not the time of a delayed payment.
+	const maxClockSkew = int64(5 * time.Minute / time.Second)
+	if checkout.Created < order.CreateTime-maxClockSkew || checkout.Created > order.CreateTime+maxClockSkew {
+		return "", errors.New("Stripe legacy checkout creation time mismatch")
 	}
-
-	err := model.UpdatePendingTopUpStatus(referenceId, model.PaymentProviderStripe, common.TopUpStatusExpired)
-	if errors.Is(err, model.ErrTopUpNotFound) {
-		logger.LogWarn(ctx, common.LogText("Stripe top-up order not found, cannot mark as expired trade_no=%s", referenceId))
-		return
-	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	params := &stripe.CheckoutSessionParams{}
+	params.Context = ctx
+	params.AddExpand("line_items")
+	client := session.Client{B: stripe.GetBackend(stripe.APIBackend), Key: setting.StripeApiSecret}
+	verified, err := client.Get(checkout.ID, params)
 	if err != nil {
-		logger.LogError(ctx, common.LogText("Stripe top-up order expiry processing failed trade_no=%s error=%q", referenceId, err.Error()))
-		return
+		return "", err
 	}
-
-	logger.LogInfo(ctx, common.LogText("Stripe top-up order expired trade_no=%s", referenceId))
+	if verified.ID != checkout.ID || verified.Created != checkout.Created || verified.PaymentLink != nil || verified.ClientReferenceID != ref ||
+		verified.Mode != checkout.Mode || verified.Status != checkout.Status || verified.PaymentStatus != checkout.PaymentStatus ||
+		verified.Currency != checkout.Currency || verified.AmountTotal != checkout.AmountTotal ||
+		verified.LineItems == nil || verified.LineItems.HasMore || len(verified.LineItems.Data) != 1 {
+		return "", errors.New("Stripe legacy checkout mismatch")
+	}
+	item := verified.LineItems.Data[0]
+	if priceID == "" || quantity <= 0 || item == nil || item.Price == nil || item.Price.ID != priceID || item.Quantity != quantity {
+		return "", errors.New("Stripe legacy purchase mismatch")
+	}
+	return ref, nil
 }
 
-// The order key binds one local order to one server-created Checkout Session
-// without exposing the session ID in wallet history.
+// stripeTradeNo reproduces the digest-only order format. Newer orders keep
+// this binding separate from the reference visible in wallet history.
 func stripeTradeNo(sessionID string) string {
 	if sessionID == "" {
 		return ""
@@ -392,12 +426,16 @@ func createStripeCheckoutSession(params *stripe.CheckoutSessionParams, customerI
 		params.Customer = stripe.String(customerId)
 	}
 
+	// Old nodes look up the reference. Upgraded nodes also verify the
+	// Session ID returned here against the binding saved with the order.
+	reference := stripeOrderPrefix + common.GetUUID()
+	params.ClientReferenceID = stripe.String(reference)
 	client := session.Client{B: stripe.GetBackend(stripe.APIBackend), Key: setting.StripeApiSecret}
 	checkout, err := client.New(params)
 	if err != nil {
 		return nil, err
 	}
-	if checkout.ID == "" || checkout.URL == "" {
+	if checkout.ID == "" || checkout.URL == "" || checkout.ClientReferenceID != reference {
 		return nil, errors.New("Stripe returned an incomplete Checkout Session")
 	}
 	return checkout, nil

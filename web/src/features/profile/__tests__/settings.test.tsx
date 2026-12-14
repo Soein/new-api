@@ -204,6 +204,28 @@ describe('user settings saves across profile and security', () => {
 })
 
 describe('notifications a user receives', () => {
+  it('clears the previous account’s notification draft when the next account has no settings', () => {
+    const props = {
+      onUpdate: vi.fn(),
+      quotaRemindEnabled: true,
+      quotaRemindThreshold: 1000,
+    }
+    const view = render(
+      <NotificationTab
+        {...props}
+        profile={{ ...profile, setting: JSON.stringify(settings) }}
+      />
+    )
+    expect(screen.getByDisplayValue(settings.webhook_url)).toBeVisible()
+    view.rerender(
+      <NotificationTab {...props} profile={{ ...profile, id: 2 }} />
+    )
+    expect(screen.queryByDisplayValue(settings.webhook_url)).toBeNull()
+    expect(
+      screen.getByRole('spinbutton', { name: 'Reminder threshold (USD)' })
+    ).toHaveValue(null)
+  })
+
   function renderNotificationTab(
     role: number,
     setting: Record<string, unknown>,

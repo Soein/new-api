@@ -29,13 +29,18 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { useAuthStore } from '@/stores/auth-store'
 
+/** Keep pending confirmations and verification data scoped to one sign-in. */
+export function useAccountSessionKey() {
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  const sessionId = useAuthStore((state) => state.auth.session?.sid)
+  return `${userId ?? ''}:${sessionId ?? ''}`
+}
+
 // Account operations compose the shared verification ceremony with the
 // subsequent mutation. Both must be cancelled when the account/session changes.
 export function useAccountSecurity() {
   const { t } = useTranslation()
-  const userId = useAuthStore((state) => state.auth.user?.id)
-  const sessionId = useAuthStore((state) => state.auth.session?.sid)
-  const sessionKey = `${userId ?? ''}:${sessionId ?? ''}`
+  const sessionKey = useAccountSessionKey()
   const verification = useSecureVerification()
   const cancelVerification = verification.cancel
   const requestVerification = verification.requestVerification

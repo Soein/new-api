@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -44,7 +44,10 @@ import {
 import type { EmailBindingFlow } from '@/features/profile/types'
 import { useCountdown } from '@/hooks/use-countdown'
 
-import { useAccountSecurity } from '../../hooks/use-account-security'
+import {
+  useAccountSecurity,
+  useAccountSessionKey,
+} from '../../hooks/use-account-security'
 
 const emailBindingSchema = z.object({
   email: z
@@ -69,6 +72,12 @@ interface EmailBindDialogProps {
 }
 
 export function EmailBindDialog(props: EmailBindDialogProps) {
+  const sessionKey = useAccountSessionKey()
+  if (!props.open) return null
+  return <EmailBindingForm key={sessionKey} {...props} />
+}
+
+function EmailBindingForm(props: EmailBindDialogProps) {
   const { t } = useTranslation()
   const security = useAccountSecurity()
   const [flow, setFlow] = useState<EmailBindingFlow | null>(null)
@@ -78,26 +87,6 @@ export function EmailBindDialog(props: EmailBindDialogProps) {
   })
   const resend = useCountdown({ initialSeconds: 60 })
   const deadline = useCountdown({ initialSeconds: 600 })
-  const reset = form.reset
-  const cancel = security.cancel
-  const resetResend = resend.reset
-  const resetDeadline = deadline.reset
-
-  useEffect(() => {
-    reset(emptyEmailForm)
-    setFlow(null)
-    resetResend()
-    resetDeadline()
-  }, [security.sessionKey, reset, resetResend, resetDeadline])
-  useEffect(() => {
-    if (!props.open) {
-      cancel()
-      reset(emptyEmailForm)
-      setFlow(null)
-      resetResend()
-      resetDeadline()
-    }
-  }, [props.open, cancel, reset, resetResend, resetDeadline])
 
   const terminalFailure =
     security.error?.code === 'EMAIL_BINDING_LOCKED' ||
@@ -232,7 +221,7 @@ export function EmailBindDialog(props: EmailBindDialogProps) {
         <Form {...form}>
           <form
             id='email-bind-form'
-            onSubmit={form.handleSubmit(submit)}
+            onSubmit={(event) => void form.handleSubmit(submit)(event)}
             className='space-y-4'
           >
             <FormField

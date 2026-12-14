@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -38,15 +38,24 @@ type PrivacyCardProps = {
 }
 
 export function PrivacyCard(props: PrivacyCardProps) {
-  const { t } = useTranslation()
-  const [recordIpLog, setRecordIpLog] = useState(() =>
-    Boolean(parseUserSettings(props.profile.setting).record_ip_log)
+  const enabled = Boolean(
+    parseUserSettings(props.profile.setting).record_ip_log
   )
-  useEffect(() => {
-    setRecordIpLog(
-      Boolean(parseUserSettings(props.profile.setting).record_ip_log)
-    )
-  }, [props.profile.setting])
+  return (
+    <IPRecordingSettings
+      key={`${props.profile.id}:${enabled}`}
+      enabled={enabled}
+      onUpdate={props.onUpdate}
+    />
+  )
+}
+
+function IPRecordingSettings(props: {
+  enabled: boolean
+  onUpdate: () => void
+}) {
+  const { t } = useTranslation()
+  const [recordIpLog, setRecordIpLog] = useState(props.enabled)
 
   const save = useMutation({
     mutationFn: async () => {

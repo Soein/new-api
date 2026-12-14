@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useNavigate } from '@tanstack/react-router'
 import { AlertTriangle } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -30,7 +30,10 @@ import { SecureVerificationDialog } from '@/features/auth/secure-verification'
 import { deleteUserAccount } from '@/features/profile/api'
 import { clearAuthentication } from '@/lib/api'
 
-import { useAccountSecurity } from '../../hooks/use-account-security'
+import {
+  useAccountSecurity,
+  useAccountSessionKey,
+} from '../../hooks/use-account-security'
 
 interface DeleteAccountDialogProps {
   open: boolean
@@ -39,17 +42,22 @@ interface DeleteAccountDialogProps {
 }
 
 export function DeleteAccountDialog(props: DeleteAccountDialogProps) {
+  const sessionKey = useAccountSessionKey()
+  if (!props.open) return null
+  return (
+    <DeleteAccountConfirmation
+      key={`${sessionKey}:${props.username}`}
+      {...props}
+    />
+  )
+}
+
+function DeleteAccountConfirmation(props: DeleteAccountDialogProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const confirmationId = useId()
   const [confirmation, setConfirmation] = useState('')
   const security = useAccountSecurity()
-  const cancel = security.cancel
-
-  useEffect(() => {
-    setConfirmation('')
-    if (!props.open) cancel()
-  }, [props.open, props.username, security.sessionKey, cancel])
 
   const handleOpenChange = (open: boolean) => {
     if (!open) {

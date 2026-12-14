@@ -44,19 +44,27 @@ export function useOAuthLogin(
 ) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
-  const [githubButtonText, setGithubButtonText] = useState('')
-  const [githubButtonDisabled, setGithubButtonDisabled] = useState(false)
+  const [githubState, setGithubState] = useState<
+    'idle' | 'redirecting' | 'timeout'
+  >('idle')
+  const githubButtonDisabled = githubState !== 'idle'
+  let githubButtonText = t('Continue with GitHub')
+  if (githubState === 'redirecting') {
+    githubButtonText = t('Redirecting to GitHub...')
+  } else if (githubState === 'timeout') {
+    githubButtonText = t(
+      'Request timed out, please refresh and restart GitHub login'
+    )
+  }
   const githubTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
   useEffect(() => {
-    setGithubButtonText(t('Continue with GitHub'))
-
     return () => {
       if (githubTimeoutRef.current) {
         clearTimeout(githubTimeoutRef.current)
       }
     }
-  }, [t])
+  }, [])
 
   const resetSession = async () => {
     const response = await logout()
@@ -71,8 +79,7 @@ export function useOAuthLogin(
     if (githubButtonDisabled) return
 
     setIsLoading(true)
-    setGithubButtonDisabled(true)
-    setGithubButtonText(t('Redirecting to GitHub...'))
+    setGithubState('redirecting')
 
     if (githubTimeoutRef.current) {
       clearTimeout(githubTimeoutRef.current)
@@ -80,10 +87,7 @@ export function useOAuthLogin(
 
     githubTimeoutRef.current = setTimeout(() => {
       setIsLoading(false)
-      setGithubButtonText(
-        t('Request timed out, please refresh and restart GitHub login')
-      )
-      setGithubButtonDisabled(true)
+      setGithubState('timeout')
     }, 20000)
 
     try {
@@ -101,8 +105,7 @@ export function useOAuthLogin(
         clearTimeout(githubTimeoutRef.current)
       }
       setIsLoading(false)
-      setGithubButtonText(t('Continue with GitHub'))
-      setGithubButtonDisabled(false)
+      setGithubState('idle')
     }
   }
 

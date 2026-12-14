@@ -38,29 +38,32 @@ export function useProfile() {
   const [loading, setLoading] = useState(true)
   const [updating, setUpdating] = useState(false)
 
-  // Fetch user profile (with optional silent mode)
-  const fetchProfile = useCallback(async (silent = false) => {
-    try {
-      if (!silent) {
-        setLoading(true)
-      }
-      const response = await getUserProfile()
-
-      if (response.success && response.data) {
-        setProfile(response.data)
-      } else if (!silent) {
-        handleServerError(response, i18next.t('Failed to load profile'))
-      }
-    } catch (error) {
-      if (!silent) {
-        handleServerError(error, i18next.t('Failed to load profile'))
-      }
-    } finally {
-      if (!silent) {
-        setLoading(false)
-      }
-    }
+  const loadProfile = useCallback((silent = false) => {
+    return getUserProfile()
+      .then((response) => {
+        if (response.success && response.data) {
+          setProfile(response.data)
+        } else if (!silent) {
+          handleServerError(response, i18next.t('Failed to load profile'))
+        }
+      })
+      .catch((error) => {
+        if (!silent) {
+          handleServerError(error, i18next.t('Failed to load profile'))
+        }
+      })
+      .finally(() => {
+        if (!silent) setLoading(false)
+      })
   }, [])
+
+  const fetchProfile = useCallback(
+    (silent = false) => {
+      if (!silent) setLoading(true)
+      return loadProfile(silent)
+    },
+    [loadProfile]
+  )
 
   // Refresh profile silently (without loading state)
   const refreshProfile = useCallback(async () => {
@@ -119,8 +122,8 @@ export function useProfile() {
 
   // Initial fetch
   useEffect(() => {
-    fetchProfile()
-  }, [fetchProfile])
+    void loadProfile()
+  }, [loadProfile])
 
   return {
     profile,

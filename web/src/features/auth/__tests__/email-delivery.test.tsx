@@ -49,6 +49,7 @@ async function renderAuthPage(page: typeof SignUp, status: SystemStatus) {
     </QueryClientProvider>
   )
   await screen.findByRole('heading', { level: 2 })
+  return client
 }
 
 afterEach(() => {
@@ -77,6 +78,21 @@ it('keeps third-party registration available when password registration is close
   expect(screen.queryByRole('button', { name: 'Send code' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull()
   expect(screen.getByRole('button', { name: /GitHub/ })).toBeEnabled()
+})
+
+it('requires fresh consent when legal terms are removed and then enabled again', async () => {
+  const user = userEvent.setup()
+  const client = await renderAuthPage(SignUp, { user_agreement_enabled: true })
+  const submit = screen.getByRole('button', { name: 'Create account' })
+  expect(submit).toBeDisabled()
+  await user.click(screen.getByRole('checkbox'))
+  expect(submit).toBeEnabled()
+  client.setQueryData(STATUS_QUERY_KEY, { user_agreement_enabled: false })
+  await waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull())
+  expect(submit).toBeEnabled()
+  client.setQueryData(STATUS_QUERY_KEY, { user_agreement_enabled: true })
+  expect(await screen.findByRole('checkbox')).not.toBeChecked()
+  expect(submit).toBeDisabled()
 })
 
 it('allows registration without sending mail when email verification is off', async () => {

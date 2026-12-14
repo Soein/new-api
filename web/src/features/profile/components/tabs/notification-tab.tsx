@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Bell, Loader2, Mail, Server, Webhook } from 'lucide-react'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -76,8 +76,20 @@ export function NotificationTab({
   const role = profile?.role ?? 0
   const isAdmin = role >= ROLE.ADMIN
   const [loading, setLoading] = useState(false)
-  const [settings, setSettings] = useState(() => normalizeUserSettings())
-  const [thresholdInput, setThresholdInput] = useState('')
+  const [source, setSource] = useState(profile)
+  const [settings, setSettings] = useState(() =>
+    normalizeUserSettings(profile?.setting)
+  )
+  const [thresholdInput, setThresholdInput] = useState<string>()
+  if (source?.id !== profile?.id || source?.setting !== profile?.setting) {
+    setSource(profile)
+    setSettings(normalizeUserSettings(profile?.setting))
+    setThresholdInput(undefined)
+  }
+  // Zero means the site default. Keep the user's input intact while editing.
+  const savedThreshold = settings.quota_warning_threshold
+    ? String(quotaUnitsToDollars(settings.quota_warning_threshold))
+    : ''
 
   // Update form field helper
   const updateField = useCallback(
@@ -89,19 +101,6 @@ export function NotificationTab({
     },
     []
   )
-
-  useEffect(() => {
-    if (profile?.setting) {
-      const next = normalizeUserSettings(profile.setting)
-      setSettings(next)
-      // 0 means the site default and shows as an empty input.
-      setThresholdInput(
-        next.quota_warning_threshold
-          ? String(quotaUnitsToDollars(next.quota_warning_threshold))
-          : ''
-      )
-    }
-  }, [profile])
 
   const handleSave = async () => {
     try {
@@ -347,7 +346,7 @@ export function NotificationTab({
                         className='h-9'
                         min={0}
                         step={tokensOnly ? 1 : 0.000001}
-                        value={thresholdInput}
+                        value={thresholdInput ?? savedThreshold}
                         onChange={(e) => {
                           const value = e.target.value
                           setThresholdInput(value)

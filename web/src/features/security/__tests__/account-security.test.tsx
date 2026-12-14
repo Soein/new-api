@@ -30,6 +30,7 @@ import { createInstance } from 'i18next'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { TELEGRAM_BIND_RESULT_MESSAGE } from '@/features/auth/constants'
 import en from '@/i18n/locales/en.json'
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
@@ -39,6 +40,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { ChangePasswordDialog } from '../components/dialogs/change-password-dialog'
 import { DeleteAccountDialog } from '../components/dialogs/delete-account-dialog'
 import { EmailBindDialog } from '../components/dialogs/email-bind-dialog'
+import { TelegramBindDialog } from '../components/dialogs/telegram-bind-dialog'
 import { TwoFABackupDialog } from '../components/dialogs/two-fa-backup-dialog'
 import { TwoFADisableDialog } from '../components/dialogs/two-fa-disable-dialog'
 import { TwoFASetupDialog } from '../components/dialogs/two-fa-setup-dialog'
@@ -705,6 +707,75 @@ it('sets a first password after verifying an existing factor without asking for 
   expect(put.mock.calls[0][1]).toEqual({
     password: 'first-account-password!42',
   })
+})
+
+it('ignores a late Telegram binding response after reopening and accepts only the current flow', async () => {
+  const old = {
+    data: { success: true, data: { flow_token: 'old', callback_url: '/old' } },
+  }
+  let finishOld!: (value: typeof old) => void
+  const previous = new Promise<typeof old>((resolve) => {
+    finishOld = resolve
+  })
+  vi.spyOn(api, 'post')
+    .mockReturnValueOnce(previous)
+    .mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: { flow_token: 'current', callback_url: '/current' },
+      },
+    })
+  const props = {
+    botName: 'example',
+    onSuccess: vi.fn(),
+    onOpenChange: vi.fn(),
+  }
+  const view = render(<TelegramBindDialog {...props} open />)
+  view.rerender(<TelegramBindDialog {...props} open={false} />)
+  view.rerender(<TelegramBindDialog {...props} open />)
+  await act(async () => {
+    finishOld(old)
+    await previous
+  })
+  const report = (token: string, origin: string) =>
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin,
+        data: {
+          type: TELEGRAM_BIND_RESULT_MESSAGE,
+          flow_token: token,
+          success: true,
+        },
+      })
+    )
+  report('old', window.location.origin)
+  report('current', 'https://other.example')
+  expect(props.onSuccess).not.toHaveBeenCalled()
+  report('current', window.location.origin)
+  expect(props.onSuccess).toHaveBeenCalledOnce()
+  expect(props.onOpenChange).toHaveBeenCalledWith(false)
+})
+
+it('discards the email draft when the dialog closes or the active account changes', async () => {
+  const props = {
+    currentEmail: 'old@example.com',
+    onOpenChange: vi.fn(),
+    onSuccess: vi.fn(),
+  }
+  const user = userEvent.setup()
+  const view = render(<EmailBindDialog {...props} open />)
+  await user.type(screen.getByLabelText('Email Address'), 'new@example.com')
+  view.rerender(<EmailBindDialog {...props} open={false} />)
+  view.rerender(<EmailBindDialog {...props} open />)
+  expect(screen.getByLabelText('Email Address')).toHaveValue('')
+  await user.type(screen.getByLabelText('Email Address'), 'other@example.com')
+  act(() =>
+    useAuthStore
+      .getState()
+      .auth.setUser({ id: 2, username: 'second-user', role: 1 })
+  )
+  expect(screen.getByLabelText('Email Address')).toHaveValue('')
+  expect(props.onSuccess).not.toHaveBeenCalled()
 })
 
 it('confirms both email addresses after identity verification and freezes the submitted address', async () => {

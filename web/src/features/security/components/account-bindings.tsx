@@ -57,7 +57,10 @@ import {
   authResult,
 } from '@/lib/secure-verification'
 
-import { useAccountSecurity } from '../hooks/use-account-security'
+import {
+  useAccountSecurity,
+  useAccountSessionKey,
+} from '../hooks/use-account-security'
 import { EmailBindDialog } from './dialogs/email-bind-dialog'
 import { WeChatBindDialog } from './dialogs/wechat-bind-dialog'
 
@@ -78,7 +81,12 @@ type PreparedOAuthBinding = AccountSecurityResult & {
   url: string
 }
 
-export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
+export function AccountBindings(props: AccountBindingsProps) {
+  const sessionKey = useAccountSessionKey()
+  return <SessionBindings key={sessionKey} {...props} />
+}
+
+function SessionBindings({ profile, onUpdate }: AccountBindingsProps) {
   const { t } = useTranslation()
   const dialogs = useDialogs<DialogKey>()
   const { status, loading } = useStatus()
@@ -101,20 +109,19 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
     [customBindings]
   )
 
-  const fetchCustomBindings = useCallback(async () => {
-    if (!customProviders || customProviders.length === 0) return
-    try {
-      const res = await getSelfOAuthBindings()
-      if (res.success && res.data) {
-        setCustomBindings(res.data)
-      }
-    } catch {
-      // ignore
-    }
+  const fetchCustomBindings = useCallback(() => {
+    if (!customProviders?.length) return
+    return getSelfOAuthBindings()
+      .then((res) => {
+        if (res.success && res.data) setCustomBindings(res.data)
+      })
+      .catch(() => {
+        // Keep the last known bindings when a refresh fails.
+      })
   }, [customProviders])
 
   useEffect(() => {
-    fetchCustomBindings()
+    void fetchCustomBindings()
   }, [fetchCustomBindings])
 
   const handleUnbindCustom = async () => {
@@ -219,13 +226,6 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
 
   const handleBindCustomOAuth = (provider: CustomOAuthProviderInfo) =>
     startOAuthBinding(provider.slug)
-
-  const closeDialogs = dialogs.closeAll
-  useEffect(() => {
-    setPreparedBinding(null)
-    setUnbindTarget(null)
-    closeDialogs()
-  }, [security.sessionKey, closeDialogs])
 
   if (!profile || !status || loading) return null
 

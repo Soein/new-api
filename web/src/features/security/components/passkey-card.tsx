@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { AlertTriangle, KeyRound, Loader2, ShieldAlert } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -77,7 +77,7 @@ export function PasskeyCard({ loading: pageLoading }: PasskeyCardProps) {
 
   const verification = useSecureVerification()
 
-  const handleRegister = useCallback(async () => {
+  const handleRegister = async () => {
     if (registering || removing || verification.isActive) return
     const proof = await verification.requestVerification({
       scope: 'passkey.register',
@@ -90,9 +90,9 @@ export function PasskeyCard({ loading: pageLoading }: PasskeyCardProps) {
       const failure = AuthOperationError.from(error)
       if (failure.code !== 'AUTH_CANCELLED') handleServerError(failure)
     }
-  }, [register, registering, removing, t, verification])
+  }
 
-  const handleRemove = useCallback(async () => {
+  const handleRemove = async () => {
     if (registering || removing || verification.isActive) return
     setConfirmOpen(false)
     const proof = await verification.requestVerification({
@@ -106,7 +106,7 @@ export function PasskeyCard({ loading: pageLoading }: PasskeyCardProps) {
       const failure = AuthOperationError.from(error)
       if (failure.code !== 'AUTH_CANCELLED') handleServerError(failure)
     }
-  }, [registering, remove, removing, t, verification])
+  }
 
   if (pageLoading || loading) {
     return (

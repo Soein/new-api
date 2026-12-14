@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { AlertTriangle } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -28,7 +28,10 @@ import { Label } from '@/components/ui/label'
 import { SecureVerificationDialog } from '@/features/auth/secure-verification'
 import { disable2FA } from '@/lib/api'
 
-import { useAccountSecurity } from '../../hooks/use-account-security'
+import {
+  useAccountSecurity,
+  useAccountSessionKey,
+} from '../../hooks/use-account-security'
 
 interface TwoFADisableDialogProps {
   open: boolean
@@ -37,16 +40,16 @@ interface TwoFADisableDialogProps {
 }
 
 export function TwoFADisableDialog(props: TwoFADisableDialogProps) {
+  const sessionKey = useAccountSessionKey()
+  if (!props.open) return null
+  return <DisableTwoFAConfirmation key={sessionKey} {...props} />
+}
+
+function DisableTwoFAConfirmation(props: TwoFADisableDialogProps) {
   const { t } = useTranslation()
   const confirmId = useId()
   const [confirmed, setConfirmed] = useState(false)
   const security = useAccountSecurity()
-  const cancel = security.cancel
-
-  useEffect(() => {
-    setConfirmed(false)
-    if (!props.open) cancel()
-  }, [props.open, security.sessionKey, cancel])
 
   const handleOpenChange = (open: boolean) => {
     if (!open) {

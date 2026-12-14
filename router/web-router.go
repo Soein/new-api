@@ -36,7 +36,10 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 		middleware.Cache(),
 		middleware.ServeFrontendFiles(frontendFS),
 		func(c *gin.Context) {
-			if strings.HasPrefix(c.Request.RequestURI, "/v1") || strings.HasPrefix(c.Request.RequestURI, "/api") || strings.HasPrefix(c.Request.RequestURI, "/assets") {
+			// A stale Rsbuild chunk URL must not receive the SPA's HTML.
+			uri := c.Request.RequestURI
+			if strings.HasPrefix(uri, "/v1") || strings.HasPrefix(uri, "/api") ||
+				strings.HasPrefix(uri, "/assets") || strings.HasPrefix(c.Request.URL.Path, "/static/") {
 				controller.RelayNotFound(c)
 				return
 			}

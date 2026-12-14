@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api } from '@/lib/api'
 import { getLobeIcon } from '@/lib/lobe-icon'
@@ -56,67 +56,67 @@ function GatewayPluginIcon(props: PluginIconProps) {
     retry: false,
     meta: { errorToast: false },
   })
-  const [image, setImage] = useState<{ blob: Blob; src: string } | null>(null)
-  useEffect(() => {
-    if (!query.data) return
-    const src = URL.createObjectURL(query.data)
-    setImage({ blob: query.data, src })
-    return () => URL.revokeObjectURL(src)
-  }, [query.data])
+  if (query.data) {
+    return <PluginImage {...props} src={query.data} />
+  }
+  return <PluginIcon {...props} plugin={{ ...props.plugin, hasIcon: false }} />
+}
 
+function PluginImage(props: PluginIconProps & { src: string | Blob }) {
+  const size = props.size ?? 20
+  const imageRef = useRef<HTMLImageElement>(null)
+  const [failedSrc, setFailedSrc] = useState<string | Blob | null>(null)
+  const src = props.src
+  useEffect(() => {
+    if (typeof src === 'string' || failedSrc === src || !imageRef.current) {
+      return
+    }
+    const url = URL.createObjectURL(src)
+    imageRef.current.src = url
+    return () => URL.revokeObjectURL(url)
+  }, [src, failedSrc])
+
+  if (failedSrc === src) {
+    return (
+      <PluginIcon
+        plugin={{ ...props.plugin, hasIcon: false, iconSrc: undefined }}
+        size={size}
+      />
+    )
+  }
+
+  // Keep SVG logos in the browser's inert image mode.
   return (
-    <PluginIcon
-      plugin={{
-        ...props.plugin,
-        hasIcon: false,
-        iconSrc: image?.blob === query.data ? image?.src : undefined,
-      }}
-      size={props.size}
-    />
+    <span
+      aria-hidden='true'
+      className='bg-muted/40 inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md'
+      style={{ width: size, height: size }}
+    >
+      <img
+        ref={imageRef}
+        src={typeof src === 'string' ? src : undefined}
+        alt=''
+        width={size}
+        height={size}
+        draggable={false}
+        className='h-full w-full object-contain'
+        onError={() => setFailedSrc(src)}
+      />
+    </span>
   )
 }
 
 export function PluginIcon(props: PluginIconProps) {
   const size = props.size ?? 20
-  const [failedSrc, setFailedSrc] = useState<string | null>(null)
   if (props.plugin.hasIcon && !props.plugin.iconSrc) {
     return <GatewayPluginIcon key={props.plugin.key} {...props} />
   }
-  let descriptor = resolvePluginIcon(props.plugin)
-  if (descriptor.kind === 'image' && descriptor.src === failedSrc) {
-    // The image did not load (missing file, blocked content type): show what
-    // the manifest declares instead of a broken-image glyph.
-    descriptor = resolvePluginIcon({
-      ...props.plugin,
-      iconSrc: undefined,
-      hasIcon: false,
-    })
-  }
+  const descriptor = resolvePluginIcon(props.plugin)
   if (descriptor.kind === 'lobe') {
     return <>{getLobeIcon(descriptor.name, size)}</>
   }
   if (descriptor.kind === 'image') {
-    const src = descriptor.src
-    // Logos are drawn only through <img>: the browser's image mode runs SVG
-    // without scripts, external loads, or DOM access, so no sanitizer is
-    // needed and the bytes must never reach dangerouslySetInnerHTML.
-    return (
-      <span
-        aria-hidden='true'
-        className='bg-muted/40 inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md'
-        style={{ width: size, height: size }}
-      >
-        <img
-          src={src}
-          alt=''
-          width={size}
-          height={size}
-          draggable={false}
-          className='h-full w-full object-contain'
-          onError={() => setFailedSrc(src)}
-        />
-      </span>
-    )
+    return <PluginImage {...props} src={descriptor.src} />
   }
   return (
     <div

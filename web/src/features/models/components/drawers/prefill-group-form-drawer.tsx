@@ -20,7 +20,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -103,7 +103,7 @@ export function PrefillGroupFormDrawer({
     defaultValues: DEFAULT_FORM_VALUES,
   })
 
-  const selectedType = form.watch('type')
+  const selectedType = useWatch({ control: form.control, name: 'type' })
 
   useEffect(() => {
     if (open) {
@@ -123,18 +123,6 @@ export function PrefillGroupFormDrawer({
       }
     }
   }, [open, isEdit, currentGroup, form])
-
-  useEffect(() => {
-    const currentItems = form.getValues('items')
-    if (selectedType === 'endpoint' && Array.isArray(currentItems)) {
-      form.setValue('items', '', { shouldValidate: false })
-    } else if (
-      selectedType !== 'endpoint' &&
-      typeof currentItems === 'string'
-    ) {
-      form.setValue('items', [], { shouldValidate: false })
-    }
-  }, [selectedType, form])
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -293,10 +281,16 @@ export function PrefillGroupFormDrawer({
                         ),
                       }))}
                       value={field.value}
-                      onValueChange={(value) =>
-                        value !== null &&
+                      onValueChange={(value) => {
+                        if (value === null) return
+                        if (
+                          (value === 'endpoint') !==
+                          (field.value === 'endpoint')
+                        ) {
+                          form.setValue('items', value === 'endpoint' ? '' : [])
+                        }
                         field.onChange(value as PrefillGroupType)
-                      }
+                      }}
                     >
                       <FormControl>
                         <SelectTrigger className='[&_[data-slot=select-value]_[data-prefill-description]]:hidden'>

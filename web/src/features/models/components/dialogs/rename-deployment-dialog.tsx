@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -44,13 +44,22 @@ export function RenameDeploymentDialog({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [name, setName] = useState(currentName || '')
+  const [draft, setDraft] = useState<{
+    deploymentId: typeof deploymentId
+    currentName?: string
+    name: string
+  } | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  useEffect(() => {
-    if (open) setName(currentName || '')
-  }, [open, currentName])
-
+  if (
+    draft &&
+    (!open ||
+      draft.deploymentId !== deploymentId ||
+      draft.currentName !== currentName)
+  ) {
+    setDraft(null)
+  }
+  const name = draft?.name ?? currentName ?? ''
   const trimmed = name.trim()
 
   const { data: checkRes, isFetching: isChecking } = useQuery({
@@ -142,7 +151,9 @@ export function RenameDeploymentDialog({
         <Input
           placeholder={t('Enter a new name')}
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) =>
+            setDraft({ deploymentId, currentName, name: e.target.value })
+          }
           autoComplete='off'
         />
         <div className='text-muted-foreground text-xs'>{helper}</div>

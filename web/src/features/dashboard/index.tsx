@@ -371,6 +371,7 @@ export function Dashboard() {
               <FadeIn delay={0.1}>
                 <Suspense fallback={<ModelChartsFallback />}>
                   <LazyConsumptionDistributionChart
+                    key={chartPreferences.consumptionDistributionChart}
                     data={modelData}
                     loading={dataLoading}
                     defaultChartType={
@@ -385,6 +386,7 @@ export function Dashboard() {
               <FadeIn delay={0.15}>
                 <Suspense fallback={<ModelChartsFallback />}>
                   <LazyModelCharts
+                    key={chartPreferences.modelAnalyticsChart}
                     data={modelData}
                     loading={dataLoading}
                     defaultChartTab={chartPreferences.modelAnalyticsChart}

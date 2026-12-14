@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -134,14 +134,29 @@ export function CreateDeploymentDrawer({
     },
   })
 
-  const hardwareId = form.watch('hardware_id')
-  const gpuCount = toNumber(form.watch('gpus_per_container'), 1)
-  const locationIds = form.watch('location_ids')
-  const durationHours = toNumber(form.watch('duration_hours'), 1)
-  const replicaCount = toNumber(form.watch('replica_count'), 1)
-  const trafficPort = toNumber(form.watch('traffic_port'), DEFAULT_TRAFFIC_PORT)
-  const currency = form.watch('currency')
-  const resourceName = form.watch('resource_private_name')
+  const [
+    hardwareId,
+    gpuInput,
+    locationIds,
+    durationInput,
+    replicaInput,
+    currency,
+    resourceName,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      'hardware_id',
+      'gpus_per_container',
+      'location_ids',
+      'duration_hours',
+      'replica_count',
+      'currency',
+      'resource_private_name',
+    ],
+  })
+  const gpuCount = toNumber(gpuInput, 1)
+  const durationHours = toNumber(durationInput, 1)
+  const replicaCount = toNumber(replicaInput, 1)
 
   const { data: hardwareTypesData, isLoading: isLoadingHardware } = useQuery({
     queryKey: ['deployment-hardware-types'],
@@ -307,9 +322,7 @@ export function CreateDeploymentDrawer({
         location_ids,
         container_config: {
           replica_count: Number.isFinite(replicaCountVal) ? replicaCountVal : 1,
-          traffic_port: Number.isFinite(trafficPort)
-            ? trafficPort
-            : DEFAULT_TRAFFIC_PORT,
+          traffic_port: toNumber(values.traffic_port, DEFAULT_TRAFFIC_PORT),
           ...(entrypoint?.length ? { entrypoint } : {}),
           ...(args?.length ? { args } : {}),
           ...(envVariables ? { env_variables: envVariables } : {}),
@@ -599,7 +612,7 @@ export function CreateDeploymentDrawer({
                       <FormControl>
                         <Input
                           type='number'
-                          value={toNumber(field.value, trafficPort)}
+                          value={toNumber(field.value, DEFAULT_TRAFFIC_PORT)}
                           onChange={(e) =>
                             field.onChange(
                               e.target.value === '' ? 0 : Number(e.target.value)

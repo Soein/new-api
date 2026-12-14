@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation } from '@tanstack/react-query'
 import { ArrowDown, ArrowRight, Play, Sparkles } from 'lucide-react'
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { JsonCodeEditor } from '@/components/json-code-editor'
@@ -561,7 +561,7 @@ export function RequestPluginTryPanel(props: RequestPluginTryPanelProps) {
     reply?: string
     instance: string
   }>()
-  const image = useMemo(drawSampleImage, [])
+  const [image] = useState(drawSampleImage)
   const checksReplies = Boolean(props.plugin.transform_hooks?.includes('reply'))
   const genericReply = t(
     'Yes, the soft colors and wide frame suit a phone wallpaper. I sent the full answer to alex@example.com; call +14155550123 if you would like a different crop.'

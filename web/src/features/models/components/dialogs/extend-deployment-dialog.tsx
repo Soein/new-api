@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -48,12 +48,16 @@ export function ExtendDeploymentDialog({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [hours, setHours] = useState(1)
+  const [draft, setDraft] = useState<{
+    deploymentId: typeof deploymentId
+    hours: number
+  } | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  useEffect(() => {
-    if (open) setHours(1)
-  }, [open])
+  if (draft && (!open || draft.deploymentId !== deploymentId)) {
+    setDraft(null)
+  }
+  const hours = draft?.hours ?? 1
 
   const { data: detailsRes, isLoading: isLoadingDetails } = useQuery({
     queryKey: ['deployment-details-for-extend', deploymentId],
@@ -206,7 +210,9 @@ export function ExtendDeploymentDialog({
               type='number'
               min={1}
               value={hours}
-              onChange={(e) => setHours(toInt(e.target.value, 1))}
+              onChange={(e) =>
+                setDraft({ deploymentId, hours: toInt(e.target.value, 1) })
+              }
             />
             <div className='text-muted-foreground text-xs'>
               {t('This will extend the deployment by the specified hours.')}

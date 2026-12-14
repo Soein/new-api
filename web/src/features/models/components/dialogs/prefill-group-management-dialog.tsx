@@ -25,7 +25,7 @@ import {
   RefreshCcw,
   Trash2,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -128,12 +128,10 @@ export function PrefillGroupManagementDialog({
     [sortedGroups]
   )
 
-  useEffect(() => {
-    if (!open) {
-      setDeleteState({ open: false, group: null })
-      setIsDeleting(false)
-    }
-  }, [open])
+  if (!open && (deleteState.open || isDeleting)) {
+    setDeleteState({ open: false, group: null })
+    setIsDeleting(false)
+  }
 
   const handleDeleteClick = (group: PrefillGroup) => {
     setDeleteState({ open: true, group })

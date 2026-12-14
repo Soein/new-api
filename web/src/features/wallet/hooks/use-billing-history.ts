@@ -36,6 +36,7 @@ import {
   getAllBillingHistory,
   completeOrder,
   isApiSuccess,
+  type BillingHistoryRequestOptions,
 } from '../api'
 import type { TopupRecord } from '../types'
 
@@ -85,46 +86,50 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
     }
   }, [query])
 
-  const fetchBillingHistory = useCallback((params: typeof query) => {
-    const request = { query: params }
-    latestRequest.current = request
-    const fetchPage = params.isAdmin
-      ? getAllBillingHistory
-      : getUserBillingHistory
-    return fetchPage(params.page, params.pageSize, params.keyword)
-      .then((response) => {
-        if (latestRequest.current !== request) return
+  const fetchBillingHistory = useCallback(
+    (params: typeof query, options?: BillingHistoryRequestOptions) => {
+      const request = { query: params }
+      latestRequest.current = request
+      const fetchPage = params.isAdmin
+        ? getAllBillingHistory
+        : getUserBillingHistory
+      return fetchPage(params.page, params.pageSize, params.keyword, options)
+        .then((response) => {
+          if (latestRequest.current !== request) return
 
-        if (isApiSuccess(response) && response.data) {
-          setRecords(response.data.items || [])
-          setTotal(response.data.total || 0)
-        } else {
-          handleServerError(
-            response,
-            i18next.t('Failed to load billing history')
-          )
+          if (isApiSuccess(response) && response.data) {
+            setRecords(response.data.items || [])
+            setTotal(response.data.total || 0)
+          } else {
+            handleServerError(
+              response,
+              i18next.t('Failed to load billing history')
+            )
+            setRecords([])
+            setTotal(0)
+          }
+        })
+        .catch((error: unknown) => {
+          if (latestRequest.current !== request) return
+          handleServerError(error, i18next.t('Failed to load billing history'))
           setRecords([])
           setTotal(0)
-        }
-      })
-      .catch((error: unknown) => {
-        if (latestRequest.current !== request) return
-        handleServerError(error, i18next.t('Failed to load billing history'))
-        setRecords([])
-        setTotal(0)
-      })
-      .finally(() => {
-        if (latestRequest.current === request) {
-          setLoadedQuery(params)
-        }
-      })
-  }, [])
+        })
+        .finally(() => {
+          if (latestRequest.current === request) {
+            setLoadedQuery(params)
+          }
+        })
+    },
+    []
+  )
 
   const refresh = useCallback(async () => {
     const params = currentQuery.current
     if (!params) return
     setLoadedQuery(undefined)
-    await fetchBillingHistory(params)
+    // An in-flight GET may have read the order before completion.
+    await fetchBillingHistory(params, { disableDuplicate: true })
   }, [fetchBillingHistory])
 
   /**

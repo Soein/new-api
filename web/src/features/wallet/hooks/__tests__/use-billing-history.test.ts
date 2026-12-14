@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { act, renderHook } from '@testing-library/react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
@@ -67,7 +67,7 @@ test('keeps current results visible during ordinary search debounce and loads on
   expect(result.current.records[0].trade_no).toBe('original')
   expect(get).toHaveBeenCalledTimes(1)
   await act(async () => vi.advanceTimersByTimeAsync(500))
-  expect(get).toHaveBeenLastCalledWith(
+  expect(get.mock.calls.at(-1)?.[0]).toBe(
     '/api/user/topup?p=1&page_size=10&keyword=filtered'
   )
   expect(result.current.records[0].trade_no).toBe('filtered')
@@ -96,7 +96,7 @@ test('completing a previous page’s order refreshes the current page and awaits
   await act(async () => result.current.handlePageChange(2))
   expect(result.current.records[0].trade_no).toBe('page-two')
   await act(async () => order.finish())
-  expect(get).toHaveBeenLastCalledWith('/api/user/topup?p=2&page_size=10')
+  expect(get.mock.calls.at(-1)?.[0]).toBe('/api/user/topup?p=2&page_size=10')
   expect(result.current.loading).toBe(true)
   expect(result.current.completing).toBe(true)
   await act(async () => {
@@ -106,6 +106,53 @@ test('completing a previous page’s order refreshes the current page and awaits
   expect(result.current.loading).toBe(false)
   expect(result.current.completing).toBe(false)
   expect(result.current.records[0].trade_no).toBe('page-two-refreshed')
+})
+
+test('a completed order stays settled when an earlier GET for the same page arrives late', async () => {
+  const order = pendingResponse()
+  const stalePage = pendingResponse()
+  const original = api.defaults.adapter
+  onTestFinished(() => {
+    api.defaults.adapter = original
+  })
+  let settled = false
+  const requests: string[] = []
+  // Keep the HTTP client's in-flight GET merging active for this race.
+  api.defaults.adapter = async (config) => {
+    const response = { config, status: 200, statusText: 'OK', headers: {} }
+    if (config.method === 'post') {
+      await order.pending
+      settled = true
+      return { ...response, data: { success: true } }
+    }
+    const status = settled ? 'success' : 'pending'
+    requests.push(config.url ?? '')
+    if (requests.length === 2) await stalePage.pending
+    return {
+      ...response,
+      data: {
+        success: true,
+        data: { total: 1, items: [{ trade_no: 'same-order', status }] },
+      },
+    }
+  }
+  const { result } = renderHook(() => useBillingHistory())
+  let completion!: Promise<boolean>
+  await act(async () => {
+    completion = result.current.handleCompleteOrder('same-order')
+  })
+  await act(async () => result.current.handlePageSizeChange(20))
+  expect(requests).toHaveLength(2)
+  await act(async () => order.finish())
+  await act(async () => {
+    stalePage.finish()
+    expect(await completion).toBe(true)
+  })
+  expect(result.current.records[0].status).toBe('success')
+  expect(requests.slice(1)).toEqual([
+    '/api/user/topup?p=1&page_size=20',
+    '/api/user/topup?p=1&page_size=20',
+  ])
 })
 
 test('an order refresh respects the current user scope and pending search, ignoring older admin results', async () => {
@@ -141,8 +188,8 @@ test('an order refresh respects the current user scope and pending search, ignor
   await act(async () => vi.advanceTimersByTimeAsync(500))
   await act(async () => oldPage.finish())
   expect(await completion).toBe(true)
-  expect(get.mock.calls.slice(2)).toEqual([
-    ['/api/user/topup/self?p=1&page_size=20&keyword=my-order'],
+  expect(get.mock.calls.slice(2).map(([url]) => url)).toEqual([
+    '/api/user/topup/self?p=1&page_size=20&keyword=my-order',
   ])
   expect(result.current.loading).toBe(false)
   expect(result.current.records[0].trade_no).toBe('my-order')

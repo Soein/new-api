@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { api } from '@/lib/api'
+import { api, type ApiRequestConfig } from '@/lib/api'
 
 import type {
   RedemptionRequest,
@@ -199,13 +199,17 @@ export async function transferAffiliateQuota(
   return res.data
 }
 
-/**
- * Get billing history for current user
- */
+export type BillingHistoryRequestOptions = Pick<
+  ApiRequestConfig,
+  'disableDuplicate'
+>
+
+/** Get billing history for the current user. */
 export async function getUserBillingHistory(
   page: number,
   pageSize: number,
-  keyword?: string
+  keyword?: string,
+  options?: BillingHistoryRequestOptions
 ): Promise<ApiResponse<BillingHistoryResponse>> {
   const params = new URLSearchParams({
     p: page.toString(),
@@ -214,7 +218,10 @@ export async function getUserBillingHistory(
   if (keyword) {
     params.append('keyword', keyword)
   }
-  const res = await api.get(`/api/user/topup/self?${params.toString()}`)
+  const res = await api.get(
+    `/api/user/topup/self?${params.toString()}`,
+    options
+  )
   return res.data
 }
 
@@ -224,7 +231,8 @@ export async function getUserBillingHistory(
 export async function getAllBillingHistory(
   page: number,
   pageSize: number,
-  keyword?: string
+  keyword?: string,
+  options?: BillingHistoryRequestOptions
 ): Promise<ApiResponse<BillingHistoryResponse>> {
   const params = new URLSearchParams({
     p: page.toString(),
@@ -233,7 +241,7 @@ export async function getAllBillingHistory(
   if (keyword) {
     params.append('keyword', keyword)
   }
-  const res = await api.get(`/api/user/topup?${params.toString()}`)
+  const res = await api.get(`/api/user/topup?${params.toString()}`, options)
   return res.data
 }
 

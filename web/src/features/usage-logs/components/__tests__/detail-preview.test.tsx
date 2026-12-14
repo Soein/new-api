@@ -17,16 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from '@tanstack/react-table'
+import { flexRender } from '@tanstack/react-table'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+import { useDataTable } from '@/components/data-table'
 import en from '@/i18n/locales/en.json'
 import zh from '@/i18n/locales/zh.json'
 import {
@@ -79,10 +76,9 @@ function DetailPreview(props: {
   isAdmin: boolean
   type?: number
 }) {
-  const table = useReactTable({
+  const { table } = useDataTable({
     data: [makeLog(props.other, props.type)],
     columns: useCommonLogsColumns(props.isAdmin, false),
-    getCoreRowModel: getCoreRowModel(),
   })
   const cell = table
     .getRowModel()

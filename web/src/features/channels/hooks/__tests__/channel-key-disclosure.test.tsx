@@ -76,6 +76,44 @@ function channelVerification() {
 afterEach(() => vi.restoreAllMocks())
 
 it.each(['switch', 'close'] as const)(
+  'requires fresh verification when returning to a revealed channel after %s',
+  async (change) => {
+    const proof = channelVerification()
+    const post = vi
+      .spyOn(api, 'post')
+      .mockResolvedValueOnce(proof)
+      .mockResolvedValueOnce({
+        data: { success: true, data: { key: 'CHANNEL_A_SECRET' } },
+      })
+    const user = userEvent.setup()
+    const view = render(<Harness open channelId={123} />)
+    await user.click(screen.getByRole('button', { name: 'Reveal' }))
+    await user.type(
+      await screen.findByLabelText('Authenticator code or backup code'),
+      '123456'
+    )
+    await user.click(screen.getByRole('button', { name: 'Verify' }))
+    expect(await screen.findByText('CHANNEL_A_SECRET')).toBeVisible()
+    view.rerender(
+      <Harness
+        open={change !== 'close'}
+        channelId={change === 'switch' ? 456 : 123}
+      />
+    )
+    view.rerender(<Harness open channelId={123} />)
+    expect(screen.getByLabelText('Channel key')).toHaveTextContent('Hidden')
+    await user.click(screen.getByRole('button', { name: 'Reveal' }))
+    expect(
+      await screen.findByLabelText('Authenticator code or backup code')
+    ).toBeVisible()
+    expect(post.mock.calls.map(([url]) => url)).toEqual([
+      '/api/verify',
+      '/api/channel/123/key',
+    ])
+  }
+)
+
+it.each(['switch', 'close'] as const)(
   'discards a pending channel key response after %s',
   async (change) => {
     const proof = channelVerification()

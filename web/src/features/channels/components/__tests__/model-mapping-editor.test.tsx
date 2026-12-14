@@ -44,6 +44,29 @@ test('external mapping changes update the editor without emitting an edit', () =
   expect(onChange).not.toHaveBeenCalled()
 })
 
+test('a parent reflecting a partial edit keeps the unfinished mapping in focus', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  const view = render(<ModelMappingEditor value='' onChange={onChange} />)
+  await user.click(screen.getByRole('button', { name: 'Add Mapping' }))
+  const target = screen.getByRole('combobox', { name: 'Upstream Model Name' })
+  await user.type(target, 'unmapped')
+  await user.click(screen.getByRole('button', { name: 'Add Mapping' }))
+  const source = screen.getAllByRole('combobox', {
+    name: 'Request Model Name',
+  })[1]
+  await user.type(source, 'second')
+  view.rerender(
+    <ModelMappingEditor
+      value={onChange.mock.lastCall?.[0]}
+      onChange={onChange}
+    />
+  )
+  expect(target).toHaveValue('unmapped')
+  expect(source).toHaveValue('second')
+  expect(source).toHaveFocus()
+})
+
 test('language changes preserve draft mappings and explain the same direction in JSON mode', async () => {
   const i18n = createInstance()
   await i18n.init({

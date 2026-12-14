@@ -35,7 +35,7 @@ import {
   getFilteredRowModel,
   getPaginationRowModel,
   getSortedRowModel,
-  useReactTable,
+  createTable,
 } from '@tanstack/react-table'
 import * as React from 'react'
 
@@ -275,6 +275,29 @@ function readColumnSizing(
   }
 }
 
+// TanStack v8 keeps row-model caches and action methods on a mutable instance.
+// Publish a new view of its options with each React update so memoized children
+// also see changes to controlled state and data.
+function useTableView<TData>(options: TableOptions<TData>) {
+  const [instance] = React.useState(() =>
+    createTable<TData>({
+      renderFallbackValue: null,
+      state: {},
+      onStateChange: () => {},
+      ...options,
+    })
+  )
+  const [state, setState] = React.useState(instance.initialState)
+  const viewOptions = {
+    ...instance.options,
+    ...options,
+    state: { ...state, ...options.state },
+    onStateChange: setState,
+  }
+  instance.setOptions(viewOptions)
+  return { ...instance, options: viewOptions }
+}
+
 export function useDataTable<TData>(options: UseDataTableOptions<TData>) {
   const {
     data,
@@ -377,7 +400,7 @@ export function useDataTable<TData>(options: UseDataTableOptions<TData>) {
       Boolean(options.sorting) ||
       Boolean(options.onSortingChange))
 
-  const table = useReactTable({
+  const table = useTableView({
     data,
     columns,
     rowCount: totalCount,
@@ -388,7 +411,7 @@ export function useDataTable<TData>(options: UseDataTableOptions<TData>) {
       columnSizing,
       rowSelection,
       expanded,
-      columnFilters: options.columnFilters,
+      ...(options.columnFilters && { columnFilters: options.columnFilters }),
       globalFilter: options.globalFilter,
       pagination,
     },

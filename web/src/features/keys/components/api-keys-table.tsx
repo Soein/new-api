@@ -321,6 +321,7 @@ export function ApiKeysTable() {
     ensurePageInRange,
   })
 
+  const setColumnVisibility = table.setColumnVisibility
   const columnVisibility = table.getState().columnVisibility
   useEffect(() => {
     // Restore the dates hidden by the previous default when adopting the combined time column.
@@ -330,13 +331,13 @@ export function ApiKeysTable() {
       columnVisibility.accessed_time === false &&
       columnVisibility.expired_time === false
     ) {
-      table.setColumnVisibility((previous) => ({
+      setColumnVisibility((previous) => ({
         ...previous,
         activity_time: true,
         expired_time: true,
       }))
     }
-  }, [columnVisibility, table])
+  }, [columnVisibility, setColumnVisibility])
 
   return (
     <DataTablePage

@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import { createServerError } from '@/lib/server-error-message'
 
@@ -43,28 +43,35 @@ export function useChannelModelDiscovery(props: ChannelModelDiscoveryProps) {
     models: [],
   })
   const sequence = useRef(0)
+  const request = props.enabled ? props.request : null
+  const [source, setSource] = useState<ChannelModelDiscoveryRequest | null>(
+    null
+  )
 
-  useEffect(() => {
-    sequence.current += 1
-    setState((previous) => {
-      if (previous.status === 'idle') return previous
-      if (!props.enabled) return { status: 'idle', models: [] }
-      return { status: 'stale', models: previous.models }
-    })
+  if (!request && state.status !== 'idle') {
+    setSource(null)
+    setState({ status: 'idle', models: [] })
+  } else if (source && source !== request) {
+    setSource(null)
+    setState({ status: 'stale', models: state.models })
+  }
+
+  useLayoutEffect(() => {
     return () => {
       sequence.current += 1
     }
-  }, [props.enabled, props.request])
+  }, [request])
 
   const fetch = useCallback(async () => {
-    if (!props.enabled) return
+    if (!request) return
     const requestSequence = ++sequence.current
+    setSource(request)
     setState((previous) => ({ status: 'loading', models: previous.models }))
     try {
       const response =
-        props.request.kind === 'saved'
-          ? await fetchUpstreamModels(props.request.channelId)
-          : await fetchModels(props.request.data)
+        request.kind === 'saved'
+          ? await fetchUpstreamModels(request.channelId)
+          : await fetchModels(request.data)
       if (requestSequence !== sequence.current) return
       if (!response.success) {
         throw createServerError(response, 'Failed to fetch models')
@@ -78,7 +85,7 @@ export function useChannelModelDiscovery(props: ChannelModelDiscoveryProps) {
         error,
       }))
     }
-  }, [props.enabled, props.request])
+  }, [request])
 
   return { ...state, fetch }
 }

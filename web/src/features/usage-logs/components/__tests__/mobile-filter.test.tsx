@@ -24,7 +24,6 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import {
   render,
   screen,
@@ -37,6 +36,7 @@ import userEvent from '@testing-library/user-event'
 import i18next from 'i18next'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { useDataTable } from '@/components/data-table'
 import zhTW from '@/i18n/locales/zh-TW.json'
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
@@ -59,10 +59,9 @@ beforeEach(() => {
 })
 
 function Fixture() {
-  const table = useReactTable({
+  const { table } = useDataTable({
     data: [],
     columns: [],
-    getCoreRowModel: getCoreRowModel(),
   })
   return (
     <UsageLogsProvider>
@@ -187,10 +186,9 @@ it('keeps all quick actions visible without opening a menu', async () => {
 })
 
 function LoadingFixture(props: { loading: boolean; onSearch: () => void }) {
-  const table = useReactTable({
+  const { table } = useDataTable({
     data: [],
     columns: [],
-    getCoreRowModel: getCoreRowModel(),
   })
   return (
     <LogsFilterToolbar
@@ -229,10 +227,9 @@ it('keeps Search visible while loading and prevents repeated searches', async ()
 
 it('places the end action between Search and View on desktop', () => {
   function DesktopFixture() {
-    const table = useReactTable({
+    const { table } = useDataTable({
       data: [],
       columns: [],
-      getCoreRowModel: getCoreRowModel(),
     })
     return (
       <LogsFilterToolbar

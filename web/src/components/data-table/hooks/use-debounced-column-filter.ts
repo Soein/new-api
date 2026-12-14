@@ -19,8 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import type { ColumnFiltersState, OnChangeFn } from '@tanstack/react-table'
 import * as React from 'react'
 
-import { useDebounce } from '@/hooks/use-debounce'
-
 type UseDebouncedColumnFilterOptions = {
   columnFilters: ColumnFiltersState
   columnId: string
@@ -39,72 +37,57 @@ export function useDebouncedColumnFilter({
       | string
       | undefined) ?? ''
   const [inputValue, setInputValue] = React.useState(value)
-  const [pendingValue, setPendingValue] = React.useState(value)
-  const isComposingRef = React.useRef(false)
-  const debouncedValue = useDebounce(pendingValue, delay)
-  const onColumnFiltersChangeRef = React.useRef(onColumnFiltersChange)
-  onColumnFiltersChangeRef.current = onColumnFiltersChange
+  const [isComposing, setIsComposing] = React.useState(false)
+  const [source, setSource] = React.useState({ columnId, value })
 
-  React.useEffect(() => {
-    // Keep the input aligned when URL state changes outside the local field.
-    if (!isComposingRef.current) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setInputValue(value)
-    }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPendingValue(value)
-  }, [value])
+  // Navigation supersedes a pending edit. Let an IME finish its composition
+  // before applying the draft to the current filters.
+  if (source.columnId !== columnId || source.value !== value) {
+    setSource({ columnId, value })
+    if (!isComposing || source.columnId !== columnId) setInputValue(value)
+  }
 
-  React.useEffect(() => {
-    if (debouncedValue === value) return
-
-    onColumnFiltersChangeRef.current((previous) => {
-      const filters = previous.filter((filter) => filter.id !== columnId)
-      return debouncedValue
-        ? [...filters, { id: columnId, value: debouncedValue }]
-        : filters
+  const commitFilter = React.useEffectEvent((id: string, next: string) => {
+    onColumnFiltersChange((previous) => {
+      const filters = previous.filter((filter) => filter.id !== id)
+      return next ? [...filters, { id, value: next }] : filters
     })
-  }, [columnId, debouncedValue, value])
+  })
 
-  const updateInputValue = React.useCallback((nextValue: string) => {
-    setInputValue(nextValue)
-
-    if (!isComposingRef.current) {
-      setPendingValue(nextValue)
-    }
-  }, [])
+  React.useEffect(() => {
+    if (isComposing || inputValue === value) return
+    const timer = setTimeout(() => commitFilter(columnId, inputValue), delay)
+    return () => clearTimeout(timer)
+  }, [columnId, delay, inputValue, isComposing, value])
 
   const handleChange = React.useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
-      updateInputValue(event.target.value)
+      setInputValue(event.target.value)
     },
-    [updateInputValue]
+    []
   )
 
   const handleCompositionStart = React.useCallback(() => {
-    isComposingRef.current = true
+    setIsComposing(true)
   }, [])
 
   const handleCompositionEnd = React.useCallback(
     (event: React.CompositionEvent<HTMLInputElement>) => {
-      isComposingRef.current = false
-      const nextValue = event.currentTarget.value
-      setInputValue(nextValue)
-      setPendingValue(nextValue)
+      setIsComposing(false)
+      setInputValue(event.currentTarget.value)
     },
     []
   )
 
   const resetInput = React.useCallback(() => {
-    isComposingRef.current = false
+    setIsComposing(false)
     setInputValue('')
-    setPendingValue('')
   }, [])
 
   return {
     value,
     inputValue,
-    setInputValue: updateInputValue,
+    setInputValue,
     onChange: handleChange,
     onCompositionStart: handleCompositionStart,
     onCompositionEnd: handleCompositionEnd,

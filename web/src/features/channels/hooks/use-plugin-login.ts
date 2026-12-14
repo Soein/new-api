@@ -35,6 +35,7 @@ import {
   readPluginLoginMessage,
   type PluginLoginInput,
   type PluginLoginRequest,
+  type PluginLoginStep,
 } from '../lib/plugin-login'
 
 type UsePluginLoginOptions = {
@@ -61,6 +62,13 @@ export function usePluginLogin(options: UsePluginLoginOptions) {
   const generation = useRef(0)
   const started = useRef(false)
   const notifyDone = useEffectEvent(() => options.onDone?.())
+  const [now, setNow] = useState(() => Date.now())
+
+  const receiveStep = useCallback((step: PluginLoginStep, flow?: string) => {
+    if (step.type === 'device') setNow(Date.now())
+    if (flow === undefined) dispatch({ type: 'received', step })
+    else dispatch({ type: 'started', flow, step })
+  }, [])
 
   useEffect(() => {
     alive.current = true
@@ -77,9 +85,7 @@ export function usePluginLogin(options: UsePluginLoginOptions) {
       try {
         if (request.kind === 'start') {
           const result = await startPluginLogin(channelId, keyIndex, add)
-          if (!stale()) {
-            dispatch({ type: 'started', flow: result.flow, step: result.step })
-          }
+          if (!stale()) receiveStep(result.step, result.flow)
           return
         }
         const step = await continuePluginLogin(
@@ -87,12 +93,12 @@ export function usePluginLogin(options: UsePluginLoginOptions) {
           flow ?? '',
           request.input
         )
-        if (!stale()) dispatch({ type: 'received', step })
+        if (!stale()) receiveStep(step)
       } catch (error) {
         if (!stale()) dispatch({ type: 'failed', error })
       }
     },
-    [channelId, keyIndex, add]
+    [channelId, keyIndex, add, receiveStep]
   )
 
   // Refs survive StrictMode's simulated remount, so one dialog opens one flow.
@@ -107,10 +113,8 @@ export function usePluginLogin(options: UsePluginLoginOptions) {
   const step = state.step
   const deviceExpiresAt =
     step?.type === 'device' && step.expires_at ? step.expires_at : null
-  const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (deviceExpiresAt === null) return
-    setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [deviceExpiresAt])
@@ -141,7 +145,7 @@ export function usePluginLogin(options: UsePluginLoginOptions) {
       if (!alive.current) return
       const next = readPluginLoginMessage(event.data, channelId)
       if (next) {
-        dispatch({ type: 'received', step: next })
+        receiveStep(next)
         return
       }
       // The server rejected this flow's callback, which ends the flow.
@@ -149,7 +153,7 @@ export function usePluginLogin(options: UsePluginLoginOptions) {
       if (error !== null) dispatch({ type: 'failed', error, ended: true })
     })
     return () => channel.close()
-  }, [awaitingCallback, channelId, flow])
+  }, [awaitingCallback, channelId, flow, receiveStep])
 
   const done = step?.type === 'done'
   useEffect(() => {

@@ -254,9 +254,10 @@ export function UsersTable() {
     ensurePageInRange,
   })
 
+  const resetRowSelection = table.resetRowSelection
   useEffect(() => {
-    table.resetRowSelection()
-  }, [selectionScope, table])
+    resetRowSelection()
+  }, [selectionScope, resetRowSelection])
 
   return (
     <DataTablePage

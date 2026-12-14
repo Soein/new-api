@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -39,12 +39,16 @@ export function useChannelKeyDisclosure(
     channelId: number
     key: string
   } | null>(null)
-  const [isChannelKeyLoading, setIsChannelKeyLoading] = useState(false)
+  const [loadingChannel, setLoadingChannel] = useState<number | null>(null)
   const operation = useRef<AbortController | null>(null)
 
-  useEffect(() => {
+  if (disclosedKey && (!open || disclosedKey.channelId !== channelId)) {
     setDisclosedKey(null)
-    setIsChannelKeyLoading(false)
+  }
+  if (loadingChannel !== null && (!open || loadingChannel !== channelId)) {
+    setLoadingChannel(null)
+  }
+  useLayoutEffect(() => {
     return () => {
       operation.current?.abort()
       operation.current = null
@@ -66,7 +70,7 @@ export function useChannelKeyDisclosure(
         ),
       })
       if (!proof || operation.current !== current) return
-      setIsChannelKeyLoading(true)
+      setLoadingChannel(channelId)
       const res = await getChannelKey(
         channelId,
         proof.proof_token,
@@ -85,12 +89,14 @@ export function useChannelKeyDisclosure(
     } finally {
       if (operation.current === current) {
         operation.current = null
-        setIsChannelKeyLoading(false)
+        setLoadingChannel(null)
       }
     }
   }, [channelId, open, requestVerification, t])
 
   const channelKey =
     open && disclosedKey?.channelId === channelId ? disclosedKey.key : null
+  const isChannelKeyLoading =
+    open && loadingChannel !== null && loadingChannel === channelId
   return { channelKey, isChannelKeyLoading, handleRevealKey, verification }
 }

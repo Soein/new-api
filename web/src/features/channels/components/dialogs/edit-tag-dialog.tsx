@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -56,8 +56,10 @@ export function EditTagDialog({ open, onOpenChange }: EditTagDialogProps) {
   const queryClient = useQueryClient()
 
   // Form state
-  const [newTag, setNewTag] = useState('')
-  const [selectedModels, setSelectedModels] = useState<string[]>([])
+  const activeTag = open ? currentTag : null
+  const [draftTag, setDraftTag] = useState(activeTag)
+  const [newTag, setNewTag] = useState(activeTag ?? '')
+  const [modelDraft, setSelectedModels] = useState<string[] | null>(null)
   const [customModel, setCustomModel] = useState('')
   const [modelMapping, setModelMapping] = useState('')
   const [selectedGroups, setSelectedGroups] = useState<string[]>([])
@@ -91,23 +93,19 @@ export function EditTagDialog({ open, onOpenChange }: EditTagDialogProps) {
     allModelsData?.data?.map((m) => m.id).filter(Boolean) || []
   const availableGroups = groupsData?.data || []
 
-  // Initialize form when tag changes
-  useEffect(() => {
-    if (open && currentTag) {
-      setNewTag(currentTag)
+  // Late model responses must not overwrite edits to other fields.
+  const selectedModels =
+    modelDraft ?? tagModelsData?.data?.split(',').filter(Boolean) ?? []
+  if (draftTag !== activeTag) {
+    setDraftTag(activeTag)
+    if (activeTag) {
+      setNewTag(activeTag)
       setModelMapping('')
       setSelectedGroups([])
       setCustomModel('')
-
-      // Load tag models
-      if (tagModelsData?.data) {
-        const models = tagModelsData.data.split(',').filter(Boolean)
-        setSelectedModels(models)
-      } else {
-        setSelectedModels([])
-      }
+      setSelectedModels(null)
     }
-  }, [open, currentTag, tagModelsData])
+  }
 
   const handleAddCustomModel = () => {
     if (!customModel.trim()) return

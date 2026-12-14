@@ -69,6 +69,31 @@ async function renderPruneRules(
   return onSave
 }
 
+test('deleting the selected rule falls back to the first rule and reopening restores the saved rules', async () => {
+  const user = userEvent.setup()
+  const props = {
+    value: JSON.stringify({
+      operations: [
+        { mode: 'delete', path: 'first_field' },
+        { mode: 'delete', path: 'second_field' },
+      ],
+    }),
+    onOpenChange: vi.fn(),
+    onSave: vi.fn(),
+  }
+  const view = render(<ParamOverrideEditorDialog open {...props} />)
+  await user.click(await screen.findByRole('button', { name: /#2/ }))
+  expect(screen.getByDisplayValue('second_field')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Delete' }))
+  expect(screen.getByDisplayValue('first_field')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /#2/ })).not.toBeInTheDocument()
+  view.rerender(<ParamOverrideEditorDialog open={false} {...props} />)
+  view.rerender(<ParamOverrideEditorDialog open {...props} />)
+  expect(await screen.findByRole('button', { name: /#2/ })).toBeVisible()
+  expect(screen.getByDisplayValue('first_field')).toBeVisible()
+  expect(props.onSave).not.toHaveBeenCalled()
+})
+
 test('clearing and retyping a prune path keeps focus on that row and leaves the next rule unchanged', async () => {
   const user = userEvent.setup()
   const onSave = await renderPruneRules([

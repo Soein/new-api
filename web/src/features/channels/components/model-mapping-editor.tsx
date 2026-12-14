@@ -72,7 +72,7 @@ type ModelMappingEditorProps = {
 }
 
 type MappingRow = {
-  id: string
+  id: number
   from: string
   to: string
 }
@@ -98,18 +98,63 @@ function getDuplicateSources(rows: MappingRow[]): string[] {
   return [...duplicates]
 }
 
+function nextMappingId(rows: MappingRow[]) {
+  return rows.reduce((maxId, row) => Math.max(maxId, row.id), 0) + 1
+}
+
+function parseMappingDraft(
+  json: string,
+  previousRows: MappingRow[],
+  t: (key: string) => string
+): { rows: MappingRow[]; jsonError: string | null } {
+  if (!json.trim()) return { rows: [], jsonError: null }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(json)
+  } catch {
+    return {
+      rows: previousRows,
+      jsonError: t('Model mapping must be valid JSON format'),
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {
+      rows: previousRows,
+      jsonError: t('Model mapping must be a valid JSON object'),
+    }
+  }
+  let nextId = nextMappingId(previousRows)
+  const rows: MappingRow[] = []
+  for (const [from, to] of Object.entries(parsed)) {
+    if (typeof to !== 'string') {
+      return {
+        rows: previousRows,
+        jsonError: t('Model mapping values must be strings'),
+      }
+    }
+    rows.push({ id: previousRows[rows.length]?.id ?? nextId++, from, to })
+  }
+  // Rows without a request name are not serialized yet.
+  const drafts = previousRows
+    .slice(rows.length)
+    .filter((row) => !row.from.trim())
+  return { rows: [...rows, ...drafts], jsonError: null }
+}
+
 export function ModelMappingEditor(props: ModelMappingEditorProps) {
   const { t } = useTranslation()
   const inputsId = useId()
   const [mode, setMode] = useState<'visual' | 'json'>('visual')
-  const [rows, setRows] = useState<MappingRow[]>([])
+  const [draft, setDraft] = useState(() =>
+    parseMappingDraft(props.value, [], t)
+  )
+  const { rows, jsonError } = draft
+  const [externalValue, setExternalValue] = useState(props.value)
   const [jsonValue, setJsonValue] = useState(props.value)
-  const [jsonError, setJsonError] = useState<string | null>(null)
   const [filter, setFilter] = useState('')
-  const nextRowIdRef = useRef(0)
   const lastEmittedRef = useRef(props.value)
   const pendingRowFocusRef = useRef<{
-    rowId: string
+    rowId: number
     field: MappingField
   } | null>(null)
   const duplicateSources = useMemo(() => getDuplicateSources(rows), [rows])
@@ -130,85 +175,24 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
     [props.targetModelOptions]
   )
 
-  const createRowId = () => {
-    nextRowIdRef.current += 1
-    return `mapping-${nextRowIdRef.current}`
-  }
+  const rowInputId = (rowId: number, field: MappingField) =>
+    `${inputsId}-mapping-${rowId}-${field}`
 
-  const rowInputId = (rowId: string, field: MappingField) =>
-    `${inputsId}-${rowId}-${field}`
-
-  const parseJsonToRows = (json: string): boolean => {
-    try {
-      if (!json.trim()) {
-        setRows([])
-        setJsonError(null)
-        return true
-      }
-      const parsed = JSON.parse(json)
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        setJsonError(t('Model mapping must be a valid JSON object'))
-        return false
-      }
-      const entries = Object.entries(parsed)
-      const invalidValue = entries.find(([, to]) => typeof to !== 'string')
-      if (invalidValue) {
-        setJsonError(t('Model mapping values must be strings'))
-        return false
-      }
-      setRows((previousRows) => {
-        const remainingRows = [...previousRows]
-        const mapped = entries.map(([from, to], index) => {
-          const toString = String(to)
-          const existingIndex = remainingRows.findIndex(
-            (row) =>
-              row.from === from ||
-              (row.from === from && row.to === toString) ||
-              previousRows[index]?.id === row.id
-          )
-          if (existingIndex >= 0) {
-            const [existing] = remainingRows.splice(existingIndex, 1)
-            return {
-              id: existing.id,
-              from,
-              to: toString,
-            }
-          }
-          return {
-            id: createRowId(),
-            from,
-            to: toString,
-          }
-        })
-        // Rows without a request name are not serialized yet; keep them so a
-        // draft survives edits to other rows.
-        const mappedIds = new Set(mapped.map((row) => row.id))
-        const drafts = previousRows.filter(
-          (row) => !row.from.trim() && !mappedIds.has(row.id)
-        )
-        return [...mapped, ...drafts]
-      })
-      setJsonError(null)
-      return true
-    } catch {
-      setJsonError(t('Model mapping must be valid JSON format'))
-      return false
+  // Parent echoes already reflect this draft. Re-parsing them loses incomplete rows.
+  if (externalValue !== props.value) {
+    setExternalValue(props.value)
+    if (props.value !== jsonValue) {
+      setJsonValue(props.value)
+      setDraft(parseMappingDraft(props.value, rows, t))
     }
   }
-
-  const syncExternalValue = useEffectEvent(() => {
-    lastEmittedRef.current = props.value
-    setJsonValue(props.value)
-    parseJsonToRows(props.value)
-  })
 
   const commit = () => {
     props.onCommit?.(lastEmittedRef.current)
   }
 
-  // Only replace the draft when the external value changes, not on language changes.
   useEffect(() => {
-    syncExternalValue()
+    lastEmittedRef.current = props.value
   }, [props.value])
 
   // A freshly added row exists one commit after the click, so focus it once
@@ -243,15 +227,15 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
         input.scrollIntoView({ block: 'center' })
       }
     } else {
-      const rowId = createRowId()
+      const rowId = nextMappingId(rows)
       pendingRowFocusRef.current = {
         rowId,
         field: request.focus ?? (request.from ? 'to' : 'from'),
       }
-      setRows((previous) => [
-        ...previous,
-        { id: rowId, from: request.from, to: request.to },
-      ])
+      setDraft({
+        ...draft,
+        rows: [...rows, { id: rowId, from: request.from, to: request.to }],
+      })
     }
     props.onDraftRequestHandled?.()
   })
@@ -278,10 +262,12 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
   }
 
   const syncRows = (updatedRows: MappingRow[]) => {
-    setRows(updatedRows)
     const duplicates = getDuplicateSources(updatedRows)
     if (duplicates.length > 0) {
-      setJsonError(t('Duplicate source model mappings are not allowed'))
+      setDraft({
+        rows: updatedRows,
+        jsonError: t('Duplicate source model mappings are not allowed'),
+      })
       setJsonValue(DUPLICATE_MAPPING_SENTINEL)
       lastEmittedRef.current = DUPLICATE_MAPPING_SENTINEL
       props.onChange(DUPLICATE_MAPPING_SENTINEL)
@@ -289,7 +275,7 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
     }
 
     const json = convertRowsToJson(updatedRows)
-    setJsonError(null)
+    setDraft({ rows: updatedRows, jsonError: null })
     setJsonValue(json)
     lastEmittedRef.current = json
     props.onChange(json)
@@ -297,7 +283,7 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
 
   const handleAddRow = () => {
     const newRow: MappingRow = {
-      id: createRowId(),
+      id: nextMappingId(rows),
       from: '',
       to: '',
     }
@@ -305,13 +291,13 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
     syncRows([...rows, newRow])
   }
 
-  const handleDeleteRow = (id: string) => {
+  const handleDeleteRow = (id: number) => {
     syncRows(rows.filter((row) => row.id !== id))
     commit()
   }
 
   const handleRowChange = (
-    id: string,
+    id: number,
     field: MappingField,
     newValue: string
   ) => {
@@ -325,7 +311,7 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
     setJsonValue(newJson)
     lastEmittedRef.current = newJson
     props.onChange(newJson)
-    parseJsonToRows(newJson)
+    setDraft(parseMappingDraft(newJson, rows, t))
   }
 
   const handleFillTemplate = () => {
@@ -337,7 +323,7 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
     setJsonValue(template)
     lastEmittedRef.current = template
     props.onChange(template)
-    parseJsonToRows(template)
+    setDraft(parseMappingDraft(template, rows, t))
     commit()
   }
 
@@ -354,7 +340,7 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
       setMode('json')
       return
     }
-    parseJsonToRows(jsonValue)
+    setDraft(parseMappingDraft(jsonValue, rows, t))
     setMode('visual')
   }
 

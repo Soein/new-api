@@ -16,7 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { cleanup, render, screen, within } from '@testing-library/react'
+import {
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FormProvider, useForm } from 'react-hook-form'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -60,17 +66,17 @@ const schema: RequestPluginConfigSchema = {
 
 const models = ['gpt-5', 'claude-opus-4-7', 'custom-model']
 
-let form: ReturnType<typeof useForm<ChannelFormValues>>
-
-function Harness(props: { config?: Record<string, unknown> }) {
-  form = useForm<ChannelFormValues>({
-    defaultValues: {
-      ...CHANNEL_FORM_DEFAULT_VALUES,
-      plugin_config: props.config ?? {},
-    },
-  })
-  return (
-    <FormProvider {...form}>
+function renderFields(config: Record<string, unknown> = {}) {
+  const { result } = renderHook(() =>
+    useForm<ChannelFormValues>({
+      defaultValues: {
+        ...CHANNEL_FORM_DEFAULT_VALUES,
+        plugin_config: config,
+      },
+    })
+  )
+  render(
+    <FormProvider {...result.current}>
       <ChannelPluginConfigFields
         pluginKey='vendor-x'
         schema={schema}
@@ -78,14 +84,13 @@ function Harness(props: { config?: Record<string, unknown> }) {
       />
     </FormProvider>
   )
-}
-
-/** What the channel would save, as the drawer converts it on submit. */
-function savedConfig() {
-  const draft = form.getValues('plugin_config_draft')
-  return draft
-    ? fromRequestPluginConfigDraft(schema, draft).config
-    : form.getValues('plugin_config')
+  // What the drawer would save on submit.
+  return () => {
+    const draft = result.current.getValues('plugin_config_draft')
+    return draft
+      ? fromRequestPluginConfigDraft(schema, draft).config
+      : result.current.getValues('plugin_config')
+  }
 }
 
 afterEach(() => {
@@ -94,7 +99,7 @@ afterEach(() => {
 
 test('an address field shows its default as the example and saves only what is typed', async () => {
   const user = userEvent.setup()
-  render(<Harness />)
+  const savedConfig = renderFields()
 
   const address = screen.getByRole('textbox', { name: 'Upload address' })
   expect(address).toHaveValue('')
@@ -116,7 +121,7 @@ test('an address field shows its default as the example and saves only what is t
 
 test('a value per model offers the channel models with their icons and saves each model with its value', async () => {
   const user = userEvent.setup()
-  render(<Harness />)
+  const savedConfig = renderFields()
   expect(screen.getByText('None added yet')).toBeInTheDocument()
 
   await user.click(screen.getByRole('button', { name: 'Add model' }))
@@ -145,13 +150,9 @@ test('a value per model offers the channel models with their icons and saves eac
 
 test('saved values per model are shown for editing and a deleted model is left out', async () => {
   const user = userEvent.setup()
-  render(
-    <Harness
-      config={{
-        regions: { 'gpt-5': 'us-east-1', 'custom-model': 'eu-west-1' },
-      }}
-    />
-  )
+  const savedConfig = renderFields({
+    regions: { 'gpt-5': 'us-east-1', 'custom-model': 'eu-west-1' },
+  })
 
   const firstRow = screen.getByRole('group', { name: 'Region per model 1' })
   expect(within(firstRow).getByRole('combobox', { name: 'Model' })).toHaveValue(
@@ -169,7 +170,7 @@ test('saved values per model are shown for editing and a deleted model is left o
 
 test('the same model set twice is marked on its line', async () => {
   const user = userEvent.setup()
-  render(<Harness config={{ regions: { 'gpt-5': 'us-east-1' } }} />)
+  renderFields({ regions: { 'gpt-5': 'us-east-1' } })
 
   await user.click(screen.getByRole('button', { name: 'Add model' }))
   const secondRow = screen.getByRole('group', { name: 'Region per model 2' })
@@ -195,7 +196,7 @@ test('the same model set twice is marked on its line', async () => {
 
 test('a choice left empty shows the default that applies to it', async () => {
   const user = userEvent.setup()
-  render(<Harness />)
+  const savedConfig = renderFields()
 
   const region = screen.getByRole('combobox', { name: 'Region' })
   expect(region).toHaveTextContent('China North')

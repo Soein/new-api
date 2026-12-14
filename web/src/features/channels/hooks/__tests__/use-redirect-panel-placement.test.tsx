@@ -86,3 +86,24 @@ test('there is no placement on narrow viewports or while disabled', () => {
       .current
   ).toBe(null)
 })
+
+test('reopening the panel measures the current sheet and clears a missing anchor', () => {
+  const ref: { current: HTMLElement | null } = mockSheet(
+    { left: 0, right: 900 },
+    1920
+  )
+  const { result, rerender } = renderHook(
+    (enabled: boolean) => useRedirectPanelPlacement(ref, enabled, 'left'),
+    { initialProps: true }
+  )
+  expect(result.current?.x).toBe(916)
+  rerender(false)
+  expect(result.current).toBeNull()
+  ref.current = null
+  rerender(true)
+  expect(result.current).toBeNull()
+  rerender(false)
+  ref.current = mockSheet({ left: 0, right: 700 }, 1920).current
+  rerender(true)
+  expect(result.current?.x).toBe(716)
+})

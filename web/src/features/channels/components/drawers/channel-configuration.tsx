@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Check, CircleAlert, CircleDashed } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -95,12 +95,9 @@ export function ChannelConfigurationStatusIndicator(props: {
 export function ChannelConfiguration(props: ChannelConfigurationProps) {
   const { t } = useTranslation()
   const [visited, setVisited] = useState(() => new Set([props.section]))
-  useEffect(() => {
-    setVisited((previous) => {
-      if (previous.has(props.section)) return previous
-      return new Set([...previous, props.section])
-    })
-  }, [props.section])
+  if (!visited.has(props.section)) {
+    setVisited(new Set([...visited, props.section]))
+  }
   const sections = [
     { id: 'connection', label: t('Connection & Models') },
     { id: 'routing', label: t('Routing & Mapping') },
@@ -171,23 +168,21 @@ export function ChannelConfiguration(props: ChannelConfigurationProps) {
         keepMounted
         className='-m-1 min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1'
       >
-        {(props.section === 'routing' || visited.has('routing')) &&
-          props.routing}
+        {visited.has('routing') && props.routing}
       </TabsContent>
       <TabsContent
         value='request'
         keepMounted
         className='-m-1 min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1'
       >
-        {(props.section === 'request' || visited.has('request')) &&
-          props.request}
+        {visited.has('request') && props.request}
       </TabsContent>
       <TabsContent
         value='other'
         keepMounted
         className='-m-1 min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1'
       >
-        {(props.section === 'other' || visited.has('other')) && props.other}
+        {visited.has('other') && props.other}
       </TabsContent>
     </Tabs>
   )

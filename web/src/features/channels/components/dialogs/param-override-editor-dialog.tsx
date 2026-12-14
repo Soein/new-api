@@ -29,7 +29,6 @@ import {
   type DragEvent,
   type KeyboardEvent,
   useCallback,
-  useEffect,
   useMemo,
   useState,
 } from 'react'
@@ -1146,20 +1145,24 @@ const buildOperationsJson = (
 export function ParamOverrideEditorDialog(
   props: ParamOverrideEditorDialogProps
 ) {
+  if (!props.open) return null
+  return <ParamOverrideEditor key={props.value} {...props} />
+}
+
+function ParamOverrideEditor(props: ParamOverrideEditorDialogProps) {
   const { t } = useTranslation()
 
-  const [editMode, setEditMode] = useState<'visual' | 'json'>('visual')
-  const [visualMode, setVisualMode] = useState<'operations' | 'legacy'>(
-    'operations'
-  )
-  const [legacyValue, setLegacyValue] = useState('')
-  const [operations, setOperations] = useState<ParamOverrideOperation[]>([
-    createDefaultOperation(),
-  ])
-  const [jsonText, setJsonText] = useState('')
-  const [jsonError, setJsonError] = useState('')
+  const [initial] = useState(() => parseInitialState(props.value))
+  const [editMode, setEditMode] = useState(initial.editMode)
+  const [visualMode, setVisualMode] = useState(initial.visualMode)
+  const [legacyValue, setLegacyValue] = useState(initial.legacyValue)
+  const [operations, setOperations] = useState(initial.operations)
+  const [jsonText, setJsonText] = useState(initial.jsonText)
+  const [jsonError, setJsonError] = useState(initial.jsonError)
   const [operationSearch, setOperationSearch] = useState('')
-  const [selectedOperationId, setSelectedOperationId] = useState('')
+  const [requestedOperationId, setSelectedOperationId] = useState(
+    initial.operations[0]?.id ?? ''
+  )
   const [expandedConditions, setExpandedConditions] = useState<
     Record<string, boolean>
   >({})
@@ -1168,42 +1171,9 @@ export function ParamOverrideEditorDialog(
   const [dragOverPosition, setDragOverPosition] = useState<'before' | 'after'>(
     'before'
   )
-  const [templatePresetKey, setTemplatePresetKey] =
-    useState('operations_default')
-
-  // Initialize state when dialog opens
-  useEffect(() => {
-    if (!props.open) return
-    const state = parseInitialState(props.value)
-    setEditMode(state.editMode)
-    setVisualMode(state.visualMode)
-    setLegacyValue(state.legacyValue)
-    setOperations(state.operations)
-    setJsonText(state.jsonText)
-    setJsonError(state.jsonError)
-    setOperationSearch('')
-    setSelectedOperationId(state.operations[0]?.id || '')
-    setExpandedConditions({})
-    setDraggedOperationId('')
-    setDragOverOperationId('')
-    setDragOverPosition('before')
-    if (state.visualMode === 'legacy') {
-      setTemplatePresetKey('legacy_default')
-    } else {
-      setTemplatePresetKey('operations_default')
-    }
-  }, [props.open, props.value])
-
-  // Keep selectedOperationId valid
-  useEffect(() => {
-    if (operations.length === 0) {
-      setSelectedOperationId('')
-      return
-    }
-    if (!operations.some((o) => o.id === selectedOperationId)) {
-      setSelectedOperationId(operations[0].id)
-    }
-  }, [operations, selectedOperationId])
+  const [templatePresetKey, setTemplatePresetKey] = useState(
+    initial.visualMode === 'legacy' ? 'legacy_default' : 'operations_default'
+  )
 
   // Template preset options filtered by group
   const templatePresetOptions = useMemo(
@@ -1239,15 +1209,12 @@ export function ParamOverrideEditorDialog(
     })
   }, [operationSearch, operations])
 
-  const selectedOperation = useMemo(
-    () => operations.find((o) => o.id === selectedOperationId),
-    [operations, selectedOperationId]
+  const selectedOperationIndex = Math.max(
+    0,
+    operations.findIndex((operation) => operation.id === requestedOperationId)
   )
-
-  const selectedOperationIndex = useMemo(
-    () => operations.findIndex((o) => o.id === selectedOperationId),
-    [operations, selectedOperationId]
-  )
+  const selectedOperation = operations[selectedOperationIndex]
+  const selectedOperationId = selectedOperation?.id ?? ''
 
   const returnErrorDraft = useMemo(() => {
     if (!selectedOperation || selectedOperation.mode !== 'return_error') {

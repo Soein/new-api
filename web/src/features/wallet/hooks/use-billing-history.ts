@@ -17,7 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from 'react'
 import { toast } from 'sonner'
 
 import { useIsAdmin } from '@/hooks/use-admin'
@@ -53,26 +60,40 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
   const [pageSize, setPageSize] = useState(initialPageSize)
   const [keyword, setKeyword] = useState('')
   const debouncedKeyword = useDebounce(keyword)
-  const requestIdRef = useRef(0)
   const query = useMemo(
-    () => ({ isAdmin, page, pageSize, keyword: debouncedKeyword }),
-    [isAdmin, page, pageSize, debouncedKeyword]
+    () => ({ isAdmin, page, pageSize, keyword }),
+    [isAdmin, page, pageSize, keyword]
   )
+  const currentQuery = useRef<typeof query | null>(query)
+  const latestRequest = useRef<{ query: typeof query } | null>(null)
   const [loadedQuery, setLoadedQuery] = useState<typeof query>()
-  const loading = loadedQuery !== query
+  const showingPreviousSearch =
+    keyword !== debouncedKeyword &&
+    loadedQuery?.keyword === debouncedKeyword &&
+    loadedQuery.isAdmin === isAdmin &&
+    loadedQuery.page === page &&
+    loadedQuery.pageSize === pageSize
+  const loading = loadedQuery !== query && !showingPreviousSearch
   const [completing, setCompleting] = useState(false)
 
-  /**
-   * Fetch billing history
-   */
-  const fetchBillingHistory = useCallback(() => {
-    const requestId = ++requestIdRef.current
-    const fetchPage = query.isAdmin
+  // A completion can outlive its page, search term, or administrator scope.
+  useLayoutEffect(() => {
+    currentQuery.current = query
+    return () => {
+      currentQuery.current = null
+      latestRequest.current = null
+    }
+  }, [query])
+
+  const fetchBillingHistory = useCallback((params: typeof query) => {
+    const request = { query: params }
+    latestRequest.current = request
+    const fetchPage = params.isAdmin
       ? getAllBillingHistory
       : getUserBillingHistory
-    return fetchPage(query.page, query.pageSize, query.keyword)
+    return fetchPage(params.page, params.pageSize, params.keyword)
       .then((response) => {
-        if (requestId !== requestIdRef.current) return
+        if (latestRequest.current !== request) return
 
         if (isApiSuccess(response) && response.data) {
           setRecords(response.data.items || [])
@@ -87,21 +108,23 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
         }
       })
       .catch((error: unknown) => {
-        if (requestId !== requestIdRef.current) return
+        if (latestRequest.current !== request) return
         handleServerError(error, i18next.t('Failed to load billing history'))
         setRecords([])
         setTotal(0)
       })
       .finally(() => {
-        if (requestId === requestIdRef.current) {
-          setLoadedQuery(query)
+        if (latestRequest.current === request) {
+          setLoadedQuery(params)
         }
       })
-  }, [query])
+  }, [])
 
-  const refresh = useCallback(() => {
+  const refresh = useCallback(async () => {
+    const params = currentQuery.current
+    if (!params) return
     setLoadedQuery(undefined)
-    return fetchBillingHistory()
+    await fetchBillingHistory(params)
   }, [fetchBillingHistory])
 
   /**
@@ -155,17 +178,16 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
    * Search by keyword
    */
   const handleSearch = useCallback((newKeyword: string) => {
-    requestIdRef.current += 1
     setKeyword(newKeyword)
     setPage(1) // Reset to first page when searching
   }, [])
 
-  // Fetch data after the search draft has settled.
+  // An explicit refresh may already have fetched this search during debounce.
   useEffect(() => {
-    if (keyword !== debouncedKeyword) return
-
-    void fetchBillingHistory()
-  }, [debouncedKeyword, fetchBillingHistory, keyword])
+    if (query.keyword !== debouncedKeyword) return
+    if (latestRequest.current?.query === query) return
+    void fetchBillingHistory(query)
+  }, [debouncedKeyword, fetchBillingHistory, query])
 
   return {
     records,

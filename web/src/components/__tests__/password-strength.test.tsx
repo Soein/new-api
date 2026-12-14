@@ -264,6 +264,17 @@ describe('password strength feedback', () => {
     expect(announcement).toHaveTextContent('Suggestions remaining:')
   })
 
+  test('clearing the password removes the previous announcement immediately', () => {
+    vi.useFakeTimers()
+    const { rerender } = render(<PasswordStrength value='alllowercase' />)
+    act(() => vi.advanceTimersByTime(700))
+    expect(screen.getByText(/^Password strength: /)).toBeVisible()
+    rerender(<PasswordStrength value='' />)
+    expect(screen.queryByText(/^Password strength: /)).not.toBeInTheDocument()
+    rerender(<PasswordStrength value='alllowercase' />)
+    expect(screen.queryByText(/^Password strength: /)).not.toBeInTheDocument()
+  })
+
   test('keeps an optional update password quiet while empty', () => {
     const rendered = render(
       <PasswordStrength id='password-strength-help' value='' quietWhenEmpty />

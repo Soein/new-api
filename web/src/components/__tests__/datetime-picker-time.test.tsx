@@ -72,3 +72,17 @@ test('keeps the current time when the time field is emptied', () => {
   expect(onChange).not.toHaveBeenCalled()
   expect(field).toHaveValue('20:30:45')
 })
+
+test('external updates replace the time draft and clearing resets the disabled field', () => {
+  const { rerender } = render(
+    <DateTimePicker value={new Date(2026, 9, 1, 9, 10)} />
+  )
+  const field = screen.getByLabelText('Time')
+  fireEvent.change(field, { target: { value: '12:33:10' } })
+  expect(field).toHaveValue('12:33:10')
+  rerender(<DateTimePicker value={new Date(2026, 9, 2, 8, 10, 20)} />)
+  expect(field).toHaveValue('08:10:20')
+  rerender(<DateTimePicker />)
+  expect(field).toBeDisabled()
+  expect(field).toHaveValue('00:00:00')
+})

@@ -16,36 +16,26 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState, useEffect, useRef } from 'react'
+import { useEffect, useState } from 'react'
 
-/**
- * Ensures a loading skeleton is shown for at least `minimumTime` ms
- * to prevent flickering when data loads too quickly.
- */
+/** Keep the skeleton visible for at least minimumTime ms from each loading start. */
 export function useMinimumLoadingTime(
   loading: boolean,
   minimumTime = 1000
 ): boolean {
-  const [showSkeleton, setShowSkeleton] = useState(loading)
-  // eslint-disable-next-line react-hooks/purity
-  const loadingStartRef = useRef(Date.now())
+  const [cycle, setCycle] = useState({ loading, id: loading ? 1 : 0 })
+  const [finished, setFinished] = useState(0)
+  if (cycle.loading !== loading) {
+    setCycle({ loading, id: loading ? cycle.id + 1 : cycle.id })
+  }
 
+  // The minimum interval spans both the request and any remaining wait.
+  // A new request replaces the old timer, even if the skeleton never hid.
   useEffect(() => {
-    if (loading) {
-      loadingStartRef.current = Date.now()
-      setShowSkeleton(true)
-    } else {
-      const elapsed = Date.now() - loadingStartRef.current
-      const remaining = Math.max(0, minimumTime - elapsed)
+    if (cycle.id === 0 || minimumTime <= 0) return
+    const timer = setTimeout(() => setFinished(cycle.id), minimumTime)
+    return () => clearTimeout(timer)
+  }, [cycle.id, minimumTime])
 
-      if (remaining === 0) {
-        setShowSkeleton(false)
-      } else {
-        const timer = setTimeout(() => setShowSkeleton(false), remaining)
-        return () => clearTimeout(timer)
-      }
-    }
-  }, [loading, minimumTime])
-
-  return showSkeleton
+  return loading || (minimumTime > 0 && finished !== cycle.id)
 }

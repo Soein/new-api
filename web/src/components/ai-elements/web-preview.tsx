@@ -24,7 +24,6 @@ import {
   createContext,
   type ReactNode,
   useContext,
-  useEffect,
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -165,10 +164,11 @@ export const WebPreviewUrl = ({
   const { url, setUrl } = useWebPreview()
   const [inputValue, setInputValue] = useState(url)
 
-  // Sync input value with context URL when it changes externally
-  useEffect(() => {
+  const [sourceUrl, setSourceUrl] = useState(url)
+  if (sourceUrl !== url) {
+    setSourceUrl(url)
     setInputValue(url)
-  }, [url])
+  }
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setInputValue(event.target.value)

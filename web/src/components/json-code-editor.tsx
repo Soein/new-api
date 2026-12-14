@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { AlertCircle, Braces, CheckCircle2, Code2, Copy } from 'lucide-react'
 import {
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -78,9 +79,11 @@ export function JsonCodeEditor({
   const { t } = useTranslation()
   const mountRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<Yace | null>(null)
-  const latestValueRef = useRef(value)
-  const latestOnChangeRef = useRef(onChange)
-  const latestOnBlurRef = useRef(onBlur)
+  const readValue = useEffectEvent(() => value)
+  const notifyChange = useEffectEvent((nextValue: string) => {
+    if (nextValue !== value) onChange(nextValue)
+  })
+  const notifyBlur = useEffectEvent(() => onBlur?.())
   const [cursorLocation, setCursorLocation] = useState<CursorLocation>({
     line: 1,
     column: 1,
@@ -96,10 +99,6 @@ export function JsonCodeEditor({
     []
   )
 
-  latestValueRef.current = value
-  latestOnChangeRef.current = onChange
-  latestOnBlurRef.current = onBlur
-
   useEffect(() => {
     const mountNode = mountRef.current
     if (!mountNode) {
@@ -107,7 +106,7 @@ export function JsonCodeEditor({
     }
 
     const editor = new Yace(mountNode, {
-      value: latestValueRef.current,
+      value: readValue(),
       lineNumbers: true,
       highlighters: [code()],
       plugins: editorPlugins,
@@ -122,11 +121,6 @@ export function JsonCodeEditor({
     })
     editorRef.current = editor
 
-    const handleUpdate = (nextValue: string) => {
-      if (nextValue !== latestValueRef.current) {
-        latestOnChangeRef.current(nextValue)
-      }
-    }
     const updateCursorLocation = () => {
       setCursorLocation(
         getCursorLocation(editor.value, editor.textarea.selectionStart)
@@ -142,9 +136,9 @@ export function JsonCodeEditor({
         })
       : null
     const syncScrollLayers = () => scrollSynchronizer?.sync()
-    const handleBlur = () => latestOnBlurRef.current?.()
+    const handleBlur = () => notifyBlur()
 
-    editor.onUpdate(handleUpdate)
+    editor.onUpdate((nextValue) => notifyChange(nextValue))
     editor.textarea.addEventListener('click', updateCursorLocation)
     editor.textarea.addEventListener('input', updateCursorLocation)
     editor.textarea.addEventListener('keyup', updateCursorLocation)

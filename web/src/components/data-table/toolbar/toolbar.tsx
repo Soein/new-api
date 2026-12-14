@@ -24,7 +24,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useDebounce, useMediaQuery } from '@/hooks'
+import { useMediaQuery } from '@/hooks'
 import { cn } from '@/lib/utils'
 
 import { DataTableFacetedFilter } from './faceted-filter'
@@ -51,6 +51,7 @@ type FilterDef = {
 }
 
 type SearchDraft = {
+  searchKey?: string
   baseValue: string
   value: string
 }
@@ -184,62 +185,46 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
     : ((props.table.getState().globalFilter as string | undefined) ?? '')
 
   const [searchDraft, setSearchDraft] = useState<SearchDraft | null>(null)
-  const activeSearchDraft =
+  if (
     searchDraft &&
-    (isSearchComposing || searchDraft.baseValue === currentSearchValue)
-      ? searchDraft
-      : null
-  const searchValue = activeSearchDraft?.value ?? currentSearchValue
+    (searchDraft.searchKey !== props.searchKey ||
+      (!isSearchComposing && searchDraft.baseValue !== currentSearchValue))
+  ) {
+    setSearchDraft(null)
+  }
+  const searchValue = searchDraft?.value ?? currentSearchValue
   const searchDebounceMs = Math.max(0, props.searchDebounceMs ?? 0)
-  const debouncedSearchValue = useDebounce(searchValue, searchDebounceMs)
-
-  const commitSearchValue = React.useCallback(
-    (value: string) => {
-      if (value === currentSearchValue) {
-        return
-      }
-
-      if (props.searchKey) {
-        props.table.getColumn(props.searchKey)?.setFilterValue(value)
-        return
-      }
-
+  const commitSearchValue = (value: string) => {
+    if (value === currentSearchValue) return
+    if (props.searchKey) {
+      props.table.getColumn(props.searchKey)?.setFilterValue(value)
+    } else {
       props.table.setGlobalFilter(value)
-    },
-    [currentSearchValue, props.searchKey, props.table]
-  )
-
-  React.useEffect(() => {
-    if (
-      searchDebounceMs <= 0 ||
-      isSearchComposing ||
-      debouncedSearchValue !== searchValue
-    ) {
-      return
-    }
-
-    commitSearchValue(debouncedSearchValue)
-  }, [
-    commitSearchValue,
-    debouncedSearchValue,
-    isSearchComposing,
-    searchDebounceMs,
-    searchValue,
-  ])
-
-  const queueSearchValue = (value: string) => {
-    if (searchDebounceMs <= 0) {
-      commitSearchValue(value)
     }
   }
 
-  const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const value = event.target.value
-    setSearchDraft({ baseValue: currentSearchValue, value })
+  // A table update (e.g. pagination) must not resubmit a normalized search.
+  const commitDebouncedSearch = React.useEffectEvent(commitSearchValue)
+  React.useEffect(() => {
+    if (!searchDraft || searchDebounceMs <= 0 || isSearchComposing) return
+    const timer = setTimeout(
+      () => commitDebouncedSearch(searchDraft.value),
+      searchDebounceMs
+    )
+    return () => clearTimeout(timer)
+  }, [isSearchComposing, searchDebounceMs, searchDraft])
 
-    if (!isSearchComposing) {
-      queueSearchValue(value)
-    }
+  const queueSearchValue = (value: string, composing: boolean) => {
+    setSearchDraft({
+      searchKey: props.searchKey,
+      baseValue: currentSearchValue,
+      value,
+    })
+    if (!composing && searchDebounceMs <= 0) commitSearchValue(value)
+  }
+
+  const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    queueSearchValue(event.target.value, isSearchComposing)
   }
 
   const handleSearchCompositionStart = () => {
@@ -250,9 +235,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
     event: React.CompositionEvent<HTMLInputElement>
   ) => {
     setIsSearchComposing(false)
-    const value = event.currentTarget.value
-    setSearchDraft({ baseValue: currentSearchValue, value })
-    queueSearchValue(value)
+    queueSearchValue(event.currentTarget.value, false)
   }
 
   const searchInput = (

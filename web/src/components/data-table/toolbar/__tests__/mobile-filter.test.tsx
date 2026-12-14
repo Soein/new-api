@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { ColumnFiltersState } from '@tanstack/react-table'
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18next from 'i18next'
 import { useState, type ComponentProps } from 'react'
@@ -47,6 +47,8 @@ const filters: ToolbarFilters = [
 function Fixture(props: {
   collapsibleOnMobile?: boolean
   filters?: ToolbarFilters
+  search?: string
+  onSearchChange?: (value: string) => void
 }) {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([
     { id: 'status', value: ['enabled'] },
@@ -60,6 +62,11 @@ function Fixture(props: {
       { accessorKey: 'group' },
     ],
     columnFilters,
+    globalFilter: props.search,
+    onGlobalFilterChange: (next) =>
+      props.onSearchChange?.(
+        (typeof next === 'function' ? next(props.search ?? '') : next).trim()
+      ),
     manualFiltering: true,
     onColumnFiltersChange: setColumnFilters,
   })
@@ -101,6 +108,39 @@ function setMobileViewport(mobile: boolean) {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+it('does not replay a normalized search when the table rerenders on pagination', () => {
+  vi.useFakeTimers()
+  const onChange = vi.fn()
+  const { rerender } = render(
+    <Fixture search='foo' onSearchChange={onChange} />
+  )
+  fireEvent.change(screen.getByPlaceholderText('Search channels'), {
+    target: { value: 'foo ' },
+  })
+  act(() => vi.advanceTimersByTime(50))
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('foo')
+  rerender(<Fixture search='foo' onSearchChange={onChange} />)
+  act(() => vi.advanceTimersByTime(50))
+  expect(onChange).toHaveBeenCalledTimes(1)
+})
+
+it('does not revive an abandoned draft when navigation returns to the original search', () => {
+  vi.useFakeTimers()
+  const onChange = vi.fn()
+  const { rerender } = render(
+    <Fixture search='first' onSearchChange={onChange} />
+  )
+  const input = screen.getByPlaceholderText('Search channels')
+  fireEvent.change(input, { target: { value: 'abandoned' } })
+  rerender(<Fixture search='second' onSearchChange={onChange} />)
+  expect(input).toHaveValue('second')
+  rerender(<Fixture search='first' onSearchChange={onChange} />)
+  act(() => vi.advanceTimersByTime(50))
+  expect(input).toHaveValue('first')
+  expect(onChange).not.toHaveBeenCalled()
 })
 
 it('shows a raw group named like a translated unit key verbatim in the mobile panel while enum and fixed labels stay translated', async () => {

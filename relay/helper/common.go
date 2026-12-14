@@ -12,6 +12,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -311,6 +312,27 @@ func ObjectData(c *gin.Context, object any) error {
 
 func Done(c *gin.Context) {
 	_ = StringData(c, "[DONE]")
+}
+
+// EmptyStreamError fails a zero-event upstream attempt if the channel waives
+// its charge. Check before generating usage or terminal frames so another
+// channel can still answer and the last failed attempt can be refunded.
+func EmptyStreamError(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
+	if !info.ChannelSetting.NoChargeEmptyFailure || !info.StreamStatus.EndedWithoutEvent() {
+		return nil
+	}
+	message := i18n.T(c, i18n.MsgRelayUpstreamNoOutput)
+	if text := info.StreamStatus.NonEventText(); text != "" {
+		detail := text
+		var errResponse dto.GeneralErrorResponse
+		if common.UnmarshalJsonStr(text, &errResponse) == nil {
+			if msg := errResponse.ToMessage(); msg != "" {
+				detail = msg
+			}
+		}
+		message += ": " + detail
+	}
+	return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCodeEmptyResponse, http.StatusBadGateway)
 }
 
 // StreamErrorData ends a stream whose response has already started with an

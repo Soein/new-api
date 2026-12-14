@@ -145,6 +145,9 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	}, helper.WithFirstResponsePredicate(hasOpenAIStreamOutput))
 
 	info.StreamStatus.RequireTerminal()
+	if apiErr := helper.EmptyStreamError(c, info); apiErr != nil {
+		return nil, apiErr
+	}
 
 	// 处理最后的响应
 	shouldSendLastResp := true

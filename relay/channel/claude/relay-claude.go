@@ -330,6 +330,9 @@ func (s *Stream) Finish(c *gin.Context, info *relaycommon.RelayInfo, streamErr *
 		completeClaudeStreamUsage(c, info, s.ClaudeResponseInfo)
 		return s.Usage, nil
 	}
+	if apiErr := helper.EmptyStreamError(c, info); apiErr != nil {
+		return nil, apiErr
+	}
 	completeClaudeStreamUsage(c, info, s.ClaudeResponseInfo)
 
 	switch info.RelayFormat {

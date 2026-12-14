@@ -19,6 +19,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	relaytypes "github.com/QuantumNous/new-api/relaykit/types"
@@ -457,6 +458,65 @@ func TestAwsHandlersCancelSdkRequestAndSkipRetry(t *testing.T) {
 	}
 }
 
+func TestAwsStreamEmptyAttempt(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	for _, tc := range []struct {
+		name    string
+		format  relaytypes.RelayFormat
+		waive   bool
+		wantEnd relaycommon.StreamEndReason
+		wantErr relaytypes.ErrorCode
+	}{
+		{"default", relaytypes.RelayFormatOpenAI, false, relaycommon.StreamEndReasonEOF, ""},
+		{"Chat", relaytypes.RelayFormatOpenAI, true, relaycommon.StreamEndReasonEOF, relaytypes.ErrorCodeEmptyResponse},
+		{"Claude", relaytypes.RelayFormatClaude, true, relaycommon.StreamEndReasonEOF, relaytypes.ErrorCodeEmptyResponse},
+		{"client cancelled", relaytypes.RelayFormatOpenAI, true, relaycommon.StreamEndReasonClientGone, ""},
+		{"truncated SDK frame", relaytypes.RelayFormatOpenAI, true, relaycommon.StreamEndReasonScannerErr, relaytypes.ErrorCodeAwsInvokeError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+			client := newAwsTestClient(awsHTTPClientFunc(func(request *http.Request) (*http.Response, error) {
+				switch tc.wantEnd {
+				case relaycommon.StreamEndReasonClientGone:
+					cancel()
+				case relaycommon.StreamEndReasonScannerErr:
+					return newAwsStreamResponse(request, io.NopCloser(strings.NewReader("\x00"))), nil
+				}
+				return newAwsStreamResponse(request, http.NoBody), nil
+			}))
+			recorder := httptest.NewRecorder()
+			c := newAwsTestContext(recorder, ctx)
+			info := newAwsTestRelayInfo()
+			info.RelayFormat = tc.format
+			info.ReceivedResponseCount = 1 // An earlier attempt received an event.
+			info.SetEstimatePromptTokens(128)
+			info.ChannelSetting.NoChargeEmptyFailure = tc.waive
+			apiErr, usage := awsStreamHandler(c, info, &Adaptor{AwsClient: client, AwsReq: newAwsStreamInput()})
+
+			require.NotNil(t, info.StreamStatus)
+			assert.Equal(t, tc.wantEnd, info.StreamStatus.EndReason)
+			assert.Equal(t, tc.wantEnd == relaycommon.StreamEndReasonEOF, info.StreamStatus.EndedWithoutEvent())
+			if tc.wantErr != "" {
+				require.NotNil(t, apiErr)
+				assert.Equal(t, tc.wantErr, apiErr.GetErrorCode())
+				assert.True(t, service.ShouldRetryRelayError(c, apiErr, 1))
+				assert.Nil(t, usage)
+				assert.Empty(t, recorder.Body.String())
+				return
+			}
+			require.Nil(t, apiErr)
+			require.NotNil(t, usage)
+			assert.Equal(t, 128, usage.PromptTokens)
+			if tc.wantEnd == relaycommon.StreamEndReasonClientGone {
+				assert.Empty(t, recorder.Body.String())
+			} else {
+				assert.Contains(t, recorder.Body.String(), "[DONE]")
+			}
+		})
+	}
+}
+
 func TestAwsStreamHandlerUsesFinalUpstreamUsage(t *testing.T) {
 	originalRelayTimeout := common.RelayTimeout
 	common.RelayTimeout = 0
@@ -485,6 +545,7 @@ func TestAwsStreamHandlerUsesFinalUpstreamUsage(t *testing.T) {
 	c := newAwsTestContext(recorder, context.Background())
 
 	info := newAwsTestRelayInfo()
+	info.ChannelSetting.NoChargeEmptyFailure = true
 	handlerErr, usage := awsStreamHandler(c, info, adaptor)
 
 	require.Nil(t, handlerErr)
@@ -522,6 +583,7 @@ func TestAwsStreamFailureAfterOutput(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			c := newAwsTestContext(recorder, t.Context())
 			info := newAwsTestRelayInfo()
+			info.ChannelSetting.NoChargeEmptyFailure = true
 			apiErr, usage := awsStreamHandler(c, info, &Adaptor{AwsClient: client, AwsReq: newAwsStreamInput()})
 
 			require.Nil(t, apiErr)

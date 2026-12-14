@@ -282,6 +282,7 @@ func awsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor) (
 	helper.SetEventStreamHeaders(c)
 	output := claude.NewStream(c, info)
 	var streamErr *types.NewAPIError
+	receivedChunk := false
 	events := stream.Events()
 streamLoop:
 	for {
@@ -298,6 +299,7 @@ streamLoop:
 
 			switch v := event.(type) {
 			case *bedrockruntimeTypes.ResponseStreamMemberChunk:
+				receivedChunk = true
 				info.SetFirstResponseTime()
 				streamErr = output.HandleData(c, info, string(v.Value.Bytes))
 			case *bedrockruntimeTypes.UnknownUnionMember:
@@ -326,6 +328,9 @@ streamLoop:
 		streamErr = newAwsInvokeError(requestContext, stream.Err(), "InvokeModelWithResponseStream")
 	default:
 		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
+		if !receivedChunk {
+			info.StreamStatus.MarkNoEvent("", c.Writer.Size())
+		}
 	}
 	if streamErr != nil {
 		info.StreamStatus.MarkFailed(string(streamErr.GetErrorCode()), string(streamErr.GetErrorType()), streamErr.StatusCode)

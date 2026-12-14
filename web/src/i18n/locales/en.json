@@ -1763,6 +1763,7 @@
     "Could not download the plugin code. Try again later.": "Could not download the plugin code. Try again later.",
     "Could not fetch the plugin source from this browser. The host may block cross-origin requests or be unreachable.": "Could not fetch the plugin source from this browser. The host may block cross-origin requests or be unreachable.",
     "Could not fetch this URL from the browser. The host may block cross-origin requests or be unreachable. Download the file and paste its source below.": "Could not fetch this URL from the browser. The host may block cross-origin requests or be unreachable. Download the file and paste its source below.",
+    "Could not load models for {{groups}}. AstrLink import will continue.": "Could not load models for {{groups}}. AstrLink import will continue.",
     "Could not load the changelog": "Could not load the changelog",
     "Could not load the usage guide": "Could not load the usage guide",
     "Could not load this source": "Could not load this source",

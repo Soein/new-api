@@ -118,33 +118,32 @@ export function DataTableRowActions<TData>({
         apiKey.model_limits_enabled &&
         Boolean(apiKey.model_limits?.split(',').some((item) => item.trim()))
 
-      let modelsPromise: Promise<string[]>
-      if (hasExplicitLimits) {
-        modelsPromise = Promise.resolve([])
-      } else {
-        const groups = getAstrLinkModelGroups({
-          tokenGroup: apiKey.group,
-          autoGroups: apiKey.auto_groups,
-          userGroup,
-        })
-        const request =
-          groups === null
-            ? getUserModels().then((res) => [res])
-            : Promise.all(groups.map((group) => getUserModels(group)))
-        modelsPromise = request
-          .then((results) =>
-            results.flatMap((res) =>
-              res.success && Array.isArray(res.data) ? res.data : []
-            )
-          )
-          .catch(() => [])
-      }
-
-      const [realKey, fetchedModels] = await Promise.all([
+      const groups = hasExplicitLimits
+        ? []
+        : (getAstrLinkModelGroups({
+            tokenGroup: apiKey.group,
+            autoGroups: apiKey.auto_groups,
+            userGroup,
+          }) ?? [undefined])
+      const [realKey, results] = await Promise.all([
         resolveRealKey(apiKey.id),
-        modelsPromise,
+        Promise.allSettled(groups.map((group) => getUserModels(group))),
       ])
       if (!realKey) return
+
+      const failedGroups: string[] = []
+      const fetchedModels = results.flatMap((result, index) => {
+        const response = result.status === 'fulfilled' ? result.value : null
+        if (
+          response?.success &&
+          Array.isArray(response.data) &&
+          response.data.every((model) => typeof model === 'string')
+        ) {
+          return response.data
+        }
+        failedGroups.push(groups[index] ?? t('All Groups'))
+        return []
+      })
 
       const fallbackOrigin =
         typeof window !== 'undefined' ? window.location.origin : undefined
@@ -167,6 +166,17 @@ export function DataTableRowActions<TData>({
       }
 
       if (typeof window === 'undefined') return
+
+      if (failedGroups.length) {
+        toast.warning(
+          t(
+            'Could not load models for {{groups}}. AstrLink import will continue.',
+            {
+              groups: failedGroups.join(', '),
+            }
+          )
+        )
+      }
 
       try {
         window.open(astrLinkUrl, '_blank', 'noopener')

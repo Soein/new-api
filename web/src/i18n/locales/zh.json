@@ -1763,6 +1763,7 @@
     "Could not download the plugin code. Try again later.": "无法下载插件代码，请稍后重试。",
     "Could not fetch the plugin source from this browser. The host may block cross-origin requests or be unreachable.": "无法在浏览器中拉取插件源码。该主机可能禁止跨域请求或无法访问。",
     "Could not fetch this URL from the browser. The host may block cross-origin requests or be unreachable. Download the file and paste its source below.": "无法在浏览器中拉取该 URL。该主机可能禁止跨域请求或无法访问。请下载文件后将源码粘贴到下方。",
+    "Could not load models for {{groups}}. AstrLink import will continue.": "无法加载 {{groups}} 的模型，将继续导入到 AstrLink。",
     "Could not load the changelog": "无法加载更新日志",
     "Could not load the usage guide": "无法加载使用说明",
     "Could not load this source": "无法加载该源",

@@ -1763,6 +1763,7 @@
     "Could not download the plugin code. Try again later.": "Không thể tải mã plugin. Hãy thử lại sau.",
     "Could not fetch the plugin source from this browser. The host may block cross-origin requests or be unreachable.": "Không thể tải mã nguồn plugin từ trình duyệt này. Máy chủ có thể chặn yêu cầu cross-origin hoặc không truy cập được.",
     "Could not fetch this URL from the browser. The host may block cross-origin requests or be unreachable. Download the file and paste its source below.": "Không thể tải URL này từ trình duyệt. Máy chủ có thể chặn yêu cầu cross-origin hoặc không truy cập được. Hãy tải tệp về và dán mã nguồn vào bên dưới.",
+    "Could not load models for {{groups}}. AstrLink import will continue.": "Không thể tải các mô hình cho {{groups}}. Quá trình nhập vào AstrLink sẽ tiếp tục.",
     "Could not load the changelog": "Không thể tải nhật ký thay đổi",
     "Could not load the usage guide": "Không thể tải hướng dẫn sử dụng",
     "Could not load this source": "Không thể tải nguồn này",

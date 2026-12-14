@@ -24,11 +24,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import {
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from '@tanstack/react-table'
+import { flexRender } from '@tanstack/react-table'
 import {
   act,
   cleanup,
@@ -43,6 +39,7 @@ import { I18nextProvider } from 'react-i18next'
 import { Toaster, toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { useDataTable } from '@/components/data-table'
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 import {
@@ -83,11 +80,7 @@ function QuotaTable(props: { apiKey: ApiKey }) {
   const columns = useApiKeysColumns(now).filter(
     (column) => column.id === 'quota'
   )
-  const table = useReactTable({
-    columns,
-    data: [props.apiKey],
-    getCoreRowModel: getCoreRowModel(),
-  })
+  const { table } = useDataTable({ columns, data: [props.apiKey] })
   return (
     <table>
       <thead>
@@ -544,20 +537,58 @@ it('uses explicit model limits for AstrLink without fetching user models', async
       )
     )
     expect(params.get('models')).toBe('gpt-5.4,claude-sonnet-4-6')
+    expect(screen.queryByText(/Could not load models/)).not.toBeInTheDocument()
   } finally {
     openSpy.mockRestore()
   }
 })
 
-it('merges models across custom auto_groups and still opens AstrLink if model lookup fails', async () => {
+it.each([
+  {
+    scenario: 'merges successful groups in order without duplicates',
+    groups: ['vip', 'default'],
+    models: 'claude-opus-4-6,gpt-5.4,deepseek-chat',
+    failedGroups: '',
+  },
+  {
+    scenario: 'retains both successful groups when a network request fails',
+    groups: ['vip', 'offline', 'default'],
+    models: 'claude-opus-4-6,gpt-5.4,deepseek-chat',
+    failedGroups: 'offline',
+  },
+  {
+    scenario: 'skips a business failure and warns only about that group',
+    groups: ['blocked', 'default'],
+    models: 'gpt-5.4,deepseek-chat',
+    failedGroups: 'blocked',
+  },
+  {
+    scenario: 'distinguishes a malformed model list from an empty group',
+    groups: ['empty', 'invalid', 'default'],
+    models: 'gpt-5.4,deepseek-chat',
+    failedGroups: 'invalid',
+  },
+  {
+    scenario: 'imports without models when all groups fail',
+    groups: ['blocked', 'offline'],
+    models: null,
+    failedGroups: 'blocked, offline',
+  },
+  {
+    scenario: 'imports without models when the unfiltered lookup fails',
+    groups: [],
+    models: null,
+    failedGroups: 'All Groups',
+  },
+])('AstrLink $scenario', async ({ groups, models, failedGroups }) => {
   const user = userEvent.setup()
   const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
   await renderKeysPage(
     1,
     {
       name: '自动分组',
-      group: 'auto',
-      auto_groups: ['vip', 'default'],
+      group: groups.length ? 'auto' : '',
+      auto_groups: groups,
       model_limits_enabled: false,
     },
     {
@@ -576,6 +607,16 @@ it('merges models across custom auto_groups and still opens AstrLink if model lo
       if (group === 'default') {
         return { data: { success: true, data: ['gpt-5.4', 'deepseek-chat'] } }
       }
+      if (group === 'empty') return { data: { success: true, data: [] } }
+      if (group === 'invalid') return { data: { success: true, data: [null] } }
+      if (group === 'offline') throw new Error('network-secret')
+      return {
+        data: {
+          success: false,
+          message: 'server-secret',
+          data: ['unavailable-model'],
+        },
+      }
     }
     return previousImpl
       ? previousImpl(url, config)
@@ -587,32 +628,21 @@ it('merges models across custom auto_groups and still opens AstrLink if model lo
     await user.click(screen.getByRole('menuitem', { name: 'AstrLink' }))
 
     await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(1))
-    const params = new URLSearchParams(
-      String(openSpy.mock.calls[0][0]).slice(
-        'astrlink://v1/providers/import?'.length
+    const url = new URL(String(openSpy.mock.calls[0][0]))
+    expect(url.protocol).toBe('astrlink:')
+    expect(url.searchParams.get('models')).toBe(models)
+    if (failedGroups) {
+      await screen.findByText(
+        `Could not load models for ${failedGroups}. AstrLink import will continue.`
       )
-    )
-    expect(params.get('models')).toBe('claude-opus-4-6,gpt-5.4,deepseek-chat')
-
-    // Degrade cleanly if model lookup rejects on a later click.
-    openSpy.mockClear()
-    getSpy.mockImplementation(async (url, config) => {
-      if (url === '/api/user/models') {
-        throw new Error('network error')
-      }
-      return previousImpl
-        ? previousImpl(url, config)
-        : { data: { success: true, data: {} } }
-    })
-    await user.click(screen.getByRole('button', { name: 'Open menu' }))
-    await user.click(screen.getByRole('menuitem', { name: 'AstrLink' }))
-    await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(1))
-    const degradedParams = new URLSearchParams(
-      String(openSpy.mock.calls[0][0]).slice(
-        'astrlink://v1/providers/import?'.length
+      expect(document.body).not.toHaveTextContent(
+        /network-secret|server-secret|fake-key-for-test-only|astrlink:\/\//
       )
-    )
-    expect(degradedParams.has('models')).toBe(false)
+    } else {
+      expect(
+        screen.queryByText(/Could not load models/)
+      ).not.toBeInTheDocument()
+    }
   } finally {
     openSpy.mockRestore()
   }

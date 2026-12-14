@@ -1763,6 +1763,7 @@
     "Could not download the plugin code. Try again later.": "Не удалось скачать код плагина. Повторите попытку позже.",
     "Could not fetch the plugin source from this browser. The host may block cross-origin requests or be unreachable.": "Не удалось загрузить код плагина из браузера. Хост может блокировать кросс-доменные запросы или быть недоступен.",
     "Could not fetch this URL from the browser. The host may block cross-origin requests or be unreachable. Download the file and paste its source below.": "Не удалось загрузить этот URL из браузера. Хост может блокировать кросс-доменные запросы или быть недоступен. Скачайте файл и вставьте его код ниже.",
+    "Could not load models for {{groups}}. AstrLink import will continue.": "Не удалось загрузить модели для {{groups}}. Импорт в AstrLink продолжится.",
     "Could not load the changelog": "Не удалось загрузить историю изменений",
     "Could not load the usage guide": "Не удалось загрузить руководство",
     "Could not load this source": "Не удалось загрузить этот источник",

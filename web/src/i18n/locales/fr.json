@@ -1763,6 +1763,7 @@
     "Could not download the plugin code. Try again later.": "Impossible de télécharger le code du plugin. Réessayez plus tard.",
     "Could not fetch the plugin source from this browser. The host may block cross-origin requests or be unreachable.": "Impossible de récupérer le code du plugin depuis ce navigateur. L’hôte bloque peut-être les requêtes cross-origin ou est injoignable.",
     "Could not fetch this URL from the browser. The host may block cross-origin requests or be unreachable. Download the file and paste its source below.": "Impossible de récupérer cette URL depuis le navigateur. L’hôte bloque peut-être les requêtes cross-origin ou est injoignable. Téléchargez le fichier et collez son code ci-dessous.",
+    "Could not load models for {{groups}}. AstrLink import will continue.": "Impossible de charger les modèles pour {{groups}}. L’importation dans AstrLink se poursuit.",
     "Could not load the changelog": "Impossible de charger le journal",
     "Could not load the usage guide": "Impossible de charger le guide d'utilisation",
     "Could not load this source": "Impossible de charger cette source",

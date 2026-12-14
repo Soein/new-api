@@ -16,16 +16,50 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-export function parseContentList<T extends { id: number }>(data: string): T[] {
+import { useMemo, useState } from 'react'
+
+import { useSettingsDraft } from '../hooks/use-settings-draft'
+
+export function parseContentList<T extends { id: number }>(
+  data: string
+): T[] | null {
+  if (data === '') return []
   try {
-    const parsed = JSON.parse(data || '[]')
-    if (!Array.isArray(parsed)) return []
+    const parsed: unknown = JSON.parse(data)
+    if (
+      !Array.isArray(parsed) ||
+      parsed.some(
+        (item) => !item || typeof item !== 'object' || Array.isArray(item)
+      )
+    ) {
+      return null
+    }
     return parsed.map((item, index) => ({
       ...item,
       id: item.id || index + 1,
     }))
   } catch {
-    return []
+    return null
+  }
+}
+
+/** A malformed refresh must not replace the last editable list or discard its unsaved changes. */
+export function useContentListDraft<T extends { id: number }>(data: string) {
+  const parsed = useMemo(() => parseContentList<T>(data), [data])
+  const [draftSource, setDraftSource] = useState(data)
+  const source = parsed === null ? draftSource : data
+  if (source !== draftSource) setDraftSource(source)
+  const [items, setItems] = useSettingsDraft<T[]>(source, parsed ?? [])
+  const [hasChanges, setHasChanges] = useSettingsDraft(source, false)
+  const [selectedIds, setSelectedIds] = useSettingsDraft<number[]>(source, [])
+  return {
+    items,
+    setItems,
+    hasChanges,
+    setHasChanges,
+    selectedIds,
+    setSelectedIds,
+    invalid: parsed === null,
   }
 }
 

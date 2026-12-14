@@ -27,6 +27,7 @@ import * as z from 'zod'
 import { StaticDataTable } from '@/components/data-table/static/static-data-table'
 import { StaticRowActions } from '@/components/data-table/static/static-row-actions'
 import { Dialog } from '@/components/dialog'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,7 +57,7 @@ import { SettingsSwitchField } from '../components/settings-form-layout'
 import { SettingsSection } from '../components/settings-section'
 import { useSettingsDraft } from '../hooks/use-settings-draft'
 import { useUpdateOption } from '../hooks/use-update-option'
-import { parseContentList } from './utils'
+import { useContentListDraft } from './utils'
 
 type FAQ = {
   id: number
@@ -87,12 +88,16 @@ const FAQ_FORM_ID = 'faq-form'
 export function FAQSection({ enabled, data }: FAQSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
-  const [faqList, setFaqList] = useSettingsDraft(data, () =>
-    parseContentList<FAQ>(data)
-  )
+  const {
+    items: faqList,
+    setItems: setFaqList,
+    hasChanges,
+    setHasChanges,
+    selectedIds,
+    setSelectedIds,
+    invalid,
+  } = useContentListDraft<FAQ>(data)
   const [isEnabled, setIsEnabled] = useSettingsDraft(enabled, enabled)
-  const [hasChanges, setHasChanges] = useSettingsDraft(data, false)
-  const [selectedIds, setSelectedIds] = useSettingsDraft<number[]>(data, [])
   const [showDialog, setShowDialog] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [editingFaq, setEditingFaq] = useState<FAQ | null>(null)
@@ -191,6 +196,7 @@ export function FAQSection({ enabled, data }: FAQSectionProps) {
   }
 
   const handleSaveAll = async () => {
+    if (invalid) return
     try {
       await updateOption.mutateAsync({
         key: 'console_setting.faq',
@@ -216,6 +222,11 @@ export function FAQSection({ enabled, data }: FAQSectionProps) {
   return (
     <SettingsSection title={t('FAQ')}>
       <div className='space-y-4'>
+        {invalid && (
+          <Alert variant='destructive'>
+            <AlertDescription>{t('Invalid JSON format')}</AlertDescription>
+          </Alert>
+        )}
         <div className='flex flex-wrap items-center justify-between gap-2'>
           <div className='flex flex-wrap items-center gap-2'>
             <Button onClick={handleAdd} size='sm'>
@@ -236,7 +247,7 @@ export function FAQSection({ enabled, data }: FAQSectionProps) {
               onClick={handleSaveAll}
               size='sm'
               variant='secondary'
-              disabled={!hasChanges || updateOption.isPending}
+              disabled={invalid || !hasChanges || updateOption.isPending}
             >
               <Save className='mr-2 h-4 w-4' />
               {updateOption.isPending ? t('Saving...') : t('Save Settings')}

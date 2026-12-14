@@ -121,7 +121,8 @@ func taskIsSubscription(task *model.Task) bool {
 // delta < 0 表示退还。
 func taskAdjustFunding(task *model.Task, delta int) error {
 	if taskIsSubscription(task) {
-		return model.PostConsumeUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
+		_, err := model.SettleUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
+		return err
 	}
 	if delta > 0 {
 		return model.DecreaseUserQuotaForSettlement(task.UserId, delta)

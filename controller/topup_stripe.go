@@ -421,7 +421,10 @@ func createStripeCheckoutSession(params *stripe.CheckoutSessionParams, customerI
 			params.CustomerEmail = stripe.String(email)
 		}
 
-		params.CustomerCreation = stripe.String(string(stripe.CheckoutSessionCustomerCreationAlways))
+		// Subscription Checkout creates a Customer automatically and rejects customer_creation.
+		if params.Mode != nil && *params.Mode == string(stripe.CheckoutSessionModePayment) {
+			params.CustomerCreation = stripe.String(string(stripe.CheckoutSessionCustomerCreationAlways))
+		}
 	} else {
 		params.Customer = stripe.String(customerId)
 	}

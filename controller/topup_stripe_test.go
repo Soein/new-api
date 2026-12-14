@@ -34,6 +34,11 @@ func (b *stripeCheckoutBackend) Call(method, path, key string, params stripe.Par
 	case http.MethodPost:
 		require.Equal(b.t, "/v1/checkout/sessions", path)
 		require.NotEmpty(b.t, p.ClientReferenceID)
+		if p.Customer == nil && *p.Mode == string(stripe.CheckoutSessionModePayment) {
+			assert.Equal(b.t, stripe.String(string(stripe.CheckoutSessionCustomerCreationAlways)), p.CustomerCreation)
+		} else {
+			assert.Nil(b.t, p.CustomerCreation)
+		}
 		b.created = &stripe.CheckoutSession{
 			Object: "checkout.session", ID: "cs_test_" + *p.Mode, URL: "https://checkout.example.test/pay",
 			Mode: stripe.CheckoutSessionMode(*p.Mode), ClientReferenceID: *p.ClientReferenceID,

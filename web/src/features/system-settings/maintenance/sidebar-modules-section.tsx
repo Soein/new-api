@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useEffect, useMemo } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -169,6 +169,11 @@ export function SidebarModulesSection({
   const form = useForm<SidebarFormValues>({
     defaultValues: formDefaults,
   })
+  const sections = Object.entries(config)
+  const sectionEnabled = useWatch({
+    control: form.control,
+    name: sections.map(([key]) => `${key}.enabled`),
+  })
 
   useEffect(() => {
     form.reset(formDefaults)
@@ -190,8 +195,6 @@ export function SidebarModulesSection({
     form.reset(SIDEBAR_MODULES_DEFAULT)
   }
 
-  const sections = Object.entries(config)
-
   return (
     <SettingsSection title={t('Sidebar modules')}>
       <Form {...form}>
@@ -203,7 +206,7 @@ export function SidebarModulesSection({
             resetLabel='Reset to default'
             saveLabel='Save sidebar modules'
           />
-          {sections.map(([sectionKey, sectionConfig]) => {
+          {sections.map(([sectionKey, sectionConfig], index) => {
             const sectionInfo = sectionMeta[sectionKey] ?? {
               title: toTitleCase(sectionKey),
               description: t('Custom sidebar section'),
@@ -260,10 +263,7 @@ export function SidebarModulesSection({
                               <Switch
                                 checked={Boolean(field.value)}
                                 onCheckedChange={field.onChange}
-                                disabled={
-                                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                                  !form.watch(`${sectionKey}.enabled` as any)
-                                }
+                                disabled={!sectionEnabled[index]}
                               />
                             </FormControl>
                           </SettingsSwitchItem>

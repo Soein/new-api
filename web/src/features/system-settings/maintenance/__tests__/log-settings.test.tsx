@@ -158,6 +158,34 @@ test('confirming a history cleanup starts the task and shows its progress in tha
   ).toBeDisabled()
 })
 
+test('confirming file cleanup refreshes the server log details', async () => {
+  const user = userEvent.setup()
+  const cleanup = vi.spyOn(api, 'delete').mockResolvedValue({
+    data: { success: true, data: { deleted_count: 2, freed_bytes: 512 } },
+  })
+  await renderSettings()
+  await screen.findByText('/var/log/new-api')
+  vi.mocked(api.get).mockResolvedValueOnce({
+    data: {
+      success: true,
+      data: {
+        enabled: true,
+        log_dir: '/var/log/new-api',
+        file_count: 1,
+        total_size: 1024,
+      },
+    },
+  })
+
+  await user.click(screen.getByRole('button', { name: 'Clean Up Log Files' }))
+  await user.click(screen.getByRole('button', { name: 'Confirm Cleanup' }))
+
+  expect(cleanup).toHaveBeenCalledWith(
+    '/api/performance/logs?mode=by_count&value=10'
+  )
+  expect(await screen.findByText('1 KB')).toBeVisible()
+})
+
 test('saving sends only the log export settings that changed', async () => {
   const user = userEvent.setup()
   const days = await renderSettings()

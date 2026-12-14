@@ -79,6 +79,29 @@ function Fixture(props: {
 }
 
 describe('group settings workspace', () => {
+  it('discards a cancelled override draft when reopening the same rule', async () => {
+    const user = userEvent.setup()
+    render(
+      <Fixture initial={{ GroupGroupRatio: '{"vip":{"default":0.125}}' }} />
+    )
+    await user.click(screen.getByRole('tab', { name: 'Special ratio rules' }))
+    await user.click(screen.getByRole('button', { name: 'Rules for vip' }))
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Edit ratio override',
+    })
+    const ratio = within(dialog).getByDisplayValue('0.125')
+    await user.clear(ratio)
+    await user.type(ratio, '0.04')
+    expect(ratio).toHaveValue('0.04')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    const reopened = await screen.findByRole('dialog', {
+      name: 'Edit ratio override',
+    })
+    expect(within(reopened).getByDisplayValue('0.125')).toBeVisible()
+  })
+
   it('filters by description and clears search without discarding edits', async () => {
     const user = userEvent.setup()
     render(<Fixture />)

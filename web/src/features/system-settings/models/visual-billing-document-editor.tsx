@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { ChevronDown } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTableRowActionMenu } from '@/components/data-table'
@@ -232,13 +232,11 @@ function PricingRuleCard(
   const hasIssues = props.issues.some((issue) =>
     ids.has(issue.id.split(':')[0])
   )
-  useEffect(() => {
-    if (hasIssues) setOpen(true)
-  }, [hasIssues])
+  if (hasIssues && !open) setOpen(true)
 
   return (
     <Collapsible
-      open={open || hasIssues}
+      open={open}
       onOpenChange={setOpen}
       render={
         <section
@@ -315,7 +313,7 @@ function PricingRuleCard(
           </span>
           <ChevronDown
             aria-hidden='true'
-            className={`mt-1 size-4 shrink-0 transition-transform ${open || hasIssues ? 'rotate-180' : ''}`}
+            className={`mt-1 size-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
           />
         </CollapsibleTrigger>
         {node.kind === 'branch' && (

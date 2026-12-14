@@ -19,7 +19,14 @@ For commercial licensing, please contact support@quantumnous.com
 import { zodResolver } from '@hookform/resolvers/zod'
 import axios from 'axios'
 import { ExternalLink } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type SyntheticEvent,
+} from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -373,6 +380,9 @@ export function OAuthSection(props: OAuthSectionProps) {
     form.reset(buildFormDefaults(normalized))
   }
 
+  const submitForm = (event?: SyntheticEvent) =>
+    form.handleSubmit(onSubmit)(event)
+
   const handleReset = () => {
     form.reset(buildFormDefaults(baselineRef.current))
     toast.success(t('Form reset to saved values'))
@@ -384,9 +394,9 @@ export function OAuthSection(props: OAuthSectionProps) {
 
       <SettingsSection title={t('OAuth Integrations')}>
         <Form {...form}>
-          <SettingsForm onSubmit={form.handleSubmit(onSubmit)}>
+          <SettingsForm onSubmit={submitForm}>
             <SettingsPageFormActions
-              onSave={form.handleSubmit(onSubmit)}
+              onSave={submitForm}
               onReset={handleReset}
               isSaving={form.formState.isSubmitting}
               isResetDisabled={!form.formState.isDirty}

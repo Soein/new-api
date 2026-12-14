@@ -26,14 +26,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { Reorder } from 'motion/react'
-import {
-  useState,
-  useMemo,
-  useEffect,
-  useCallback,
-  memo,
-  type ReactNode,
-} from 'react'
+import { useState, useMemo, useCallback, memo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { AutoGroupOrderItem } from '@/components/auto-group-order-item'
@@ -171,7 +164,7 @@ function buildGroupPricingRows(
   ])
 
   return [...names].map((name) => ({
-    _id: createGroupPricingId(),
+    _id: `saved:${name}`,
     name,
     ratio: String(normalizeRatio(ratioMap[name])),
     topupRatio: Object.hasOwn(topupMap, name) ? String(topupMap[name]) : '',
@@ -203,15 +196,6 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
     UserUsableGroups: JSON.stringify(userUsableGroups, null, 2),
     TopupGroupRatio: JSON.stringify(topupGroupRatio, null, 2),
   }
-}
-
-function groupPricingSignature(rows: GroupPricingRow[]): string {
-  const serialized = serializeGroupPricingRows(rows)
-  return JSON.stringify({
-    groupRatio: parseRatioMap(serialized.GroupRatio),
-    userUsableGroups: parseUsableMap(serialized.UserUsableGroups),
-    topupGroupRatio: parseRatioMap(serialized.TopupGroupRatio),
-  })
 }
 
 function sourceGroupPricingSignature(
@@ -488,32 +472,39 @@ function GroupPricingTable({
 }: GroupPricingTableProps) {
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
-  const [rows, setRows] = useState<GroupPricingRow[]>(() =>
-    buildGroupPricingRows(groupRatio, userUsableGroups, topupGroupRatio)
-  )
-
-  useEffect(() => {
-    const incomingSignature = sourceGroupPricingSignature(
-      groupRatio,
-      userUsableGroups,
-      topupGroupRatio
-    )
-    setRows((currentRows) => {
-      if (groupPricingSignature(currentRows) === incomingSignature) {
-        return currentRows
-      }
-      return buildGroupPricingRows(
+  const signature = useMemo(
+    () =>
+      sourceGroupPricingSignature(
         groupRatio,
         userUsableGroups,
         topupGroupRatio
-      )
-    })
-  }, [groupRatio, userUsableGroups, topupGroupRatio])
+      ),
+    [groupRatio, userUsableGroups, topupGroupRatio]
+  )
+  const [draft, setDraft] = useState<{
+    signature: string
+    rows: GroupPricingRow[]
+  } | null>(null)
+  // Keep partial decimals when the form echoes our own serialized values.
+  if (draft && draft.signature !== signature) setDraft(null)
+  const rows = useMemo(
+    () =>
+      draft?.rows ??
+      buildGroupPricingRows(groupRatio, userUsableGroups, topupGroupRatio),
+    [draft, groupRatio, userUsableGroups, topupGroupRatio]
+  )
 
   const emitRows = useCallback(
     (nextRows: GroupPricingRow[]) => {
-      setRows(nextRows)
       const serialized = serializeGroupPricingRows(nextRows)
+      setDraft({
+        rows: nextRows,
+        signature: sourceGroupPricingSignature(
+          serialized.GroupRatio,
+          serialized.UserUsableGroups,
+          serialized.TopupGroupRatio
+        ),
+      })
       onChange('GroupRatio', serialized.GroupRatio)
       onChange('UserUsableGroups', serialized.UserUsableGroups)
       onChange('TopupGroupRatio', serialized.TopupGroupRatio)
@@ -1157,19 +1148,17 @@ function GroupOverrideDialog({
   baseRatioByName,
 }: GroupOverrideDialogProps) {
   const { t } = useTranslation()
-  const [targetGroup, setTargetGroup] = useState<string | null>(null)
-  const [ratio, setRatio] = useState('')
-
-  useEffect(() => {
-    if (!open) {
+  const [draftGroup, setTargetGroup] = useState<string | null>(null)
+  const [draftRatio, setRatio] = useState<string | null>(null)
+  const targetGroup = draftGroup ?? editData?.targetGroup ?? null
+  const ratio = draftRatio ?? (editData ? String(editData.ratio) : '')
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
       setTargetGroup(null)
-      setRatio('')
-      return
+      setRatio(null)
     }
-
-    setTargetGroup(editData?.targetGroup ?? null)
-    setRatio(editData ? String(editData.ratio) : '')
-  }, [editData, open])
+    onOpenChange(nextOpen)
+  }
 
   const baseRatio = targetGroup ? baseRatioByName.get(targetGroup) : undefined
 
@@ -1180,13 +1169,13 @@ function GroupOverrideDialog({
 
     onSave(targetGroup, parsedRatio, editData?.targetGroup)
     setTargetGroup(null)
-    setRatio('')
+    setRatio(null)
   }
 
   return (
     <Dialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       title={editData ? t('Edit ratio override') : t('Add ratio override')}
       description={
         userGroup
@@ -1202,7 +1191,7 @@ function GroupOverrideDialog({
       bodyClassName='space-y-4'
       footer={
         <>
-          <Button variant='outline' onClick={() => onOpenChange(false)}>
+          <Button variant='outline' onClick={() => handleOpenChange(false)}>
             {t('Cancel')}
           </Button>
           <Button onClick={handleSave}>

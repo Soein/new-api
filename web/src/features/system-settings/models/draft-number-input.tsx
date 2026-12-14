@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
-  useEffect,
   useState,
   type ChangeEvent,
   type FocusEvent,
@@ -63,14 +62,7 @@ export function DraftNumberInput({
   onMouseUp,
   ...props
 }: DraftNumberInputProps) {
-  const [draft, setDraft] = useState(() => formatNumberDraft(value))
-  const [focused, setFocused] = useState(false)
-
-  useEffect(() => {
-    if (!focused) {
-      setDraft(formatNumberDraft(value))
-    }
-  }, [focused, value])
+  const [draft, setDraft] = useState<string | null>(null)
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const nextDraft = event.target.value
@@ -79,7 +71,7 @@ export function DraftNumberInput({
   }
 
   const handleFocus = (event: FocusEvent<HTMLInputElement>) => {
-    setFocused(true)
+    setDraft(event.currentTarget.value)
     onFocus?.(event)
     if (selectZeroOnFocus && isZeroDraft(event.currentTarget.value)) {
       event.currentTarget.select()
@@ -96,8 +88,7 @@ export function DraftNumberInput({
 
   const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
     const normalized = parseNumberDraft(event.currentTarget.value)
-    setFocused(false)
-    setDraft(String(normalized))
+    setDraft(null)
     onValueChange(normalized)
     onBlur?.(event)
   }
@@ -106,7 +97,7 @@ export function DraftNumberInput({
     <Input
       {...props}
       type='number'
-      value={draft}
+      value={draft ?? formatNumberDraft(value)}
       onChange={handleChange}
       onFocus={handleFocus}
       onMouseUp={handleMouseUp}

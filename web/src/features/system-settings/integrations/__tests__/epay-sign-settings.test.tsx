@@ -55,7 +55,10 @@ const defaults: PaymentValues = {
   CreemProducts: '[]',
 }
 
-function PaymentFixture(props: { values: PaymentValues }) {
+function PaymentFixture(props: {
+  values: PaymentValues
+  waffoMethods?: string
+}) {
   const [actions, setActions] = useState<HTMLDivElement | null>(null)
   return (
     <SettingsPageProvider actionsContainer={actions}>
@@ -77,7 +80,7 @@ function PaymentFixture(props: { values: PaymentValues }) {
           WaffoMinTopUp: 1,
           WaffoNotifyUrl: '',
           WaffoReturnUrl: '',
-          WaffoPayMethods: '[]',
+          WaffoPayMethods: props.waffoMethods ?? '[]',
         }}
         waffoPancakeDefaultValues={{
           WaffoPancakeMerchantID: '',
@@ -106,6 +109,34 @@ async function openEpayTab(values: Partial<PaymentValues> = {}) {
 afterEach(() => vi.restoreAllMocks())
 
 describe('Epay signature type', () => {
+  it('keeps Waffo edits when only the Epay signature refreshes and replaces them when Waffo methods refresh', async () => {
+    const user = userEvent.setup()
+    const client = new QueryClient()
+    const methods = '[{"name":"Pay by card","payMethodType":"card"}]'
+    const { rerender } = render(
+      <PaymentFixture values={defaults} waffoMethods={methods} />,
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    )
+    await user.click(screen.getByRole('tab', { name: 'Waffo' }))
+    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    const rsaDefaults: PaymentValues = { ...defaults, EpaySignType: 'RSA' }
+    rerender(<PaymentFixture values={rsaDefaults} waffoMethods={methods} />)
+    expect(screen.getByText('No payment methods configured')).toBeVisible()
+
+    rerender(
+      <PaymentFixture
+        values={rsaDefaults}
+        waffoMethods='[{"name":"Pay by bank","payMethodType":"bank"}]'
+      />
+    )
+    expect(screen.getByRole('cell', { name: 'Pay by bank' })).toBeVisible()
+  })
+
   it('shows only the MD5 secret by default and only the RSA keys after choosing RSA', async () => {
     const user = await openEpayTab()
     expect(

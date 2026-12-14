@@ -59,6 +59,60 @@ afterEach(() => {
   }
 })
 
+it('keeps a draft on background refresh but hides it while the next model loads', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'administrator', role: 100 })
+  usePricingPreferencesStore.setState({ currency: 'USD' })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  clients.push(client)
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: [], vendors: [] },
+  })
+  const setPrice = (name: string, price: number) => {
+    const values = {
+      'billing_setting.billing_mode': 'tiered_expr',
+      'billing_setting.billing_expr': `tier("base", p * ${price} + c * 2)`,
+    }
+    client.setQueryData(['model-pricing-config', name], {
+      entries: [
+        {
+          model_name: name,
+          version: String(price),
+          configured: values,
+          effective: values,
+        },
+      ],
+    })
+  }
+  const panel = (name: string) => (
+    <QueryClientProvider client={client}>
+      <ModelPricingPanel modelName={name} />
+    </QueryClientProvider>
+  )
+  setPrice('first', 1)
+  client.setQueryData(['model-pricing-config', 'second'], { entries: [] })
+  const { rerender } = render(panel('first'))
+  const user = userEvent.setup()
+  const price = await screen.findByRole('textbox', { name: 'Input price' })
+  await user.clear(price)
+  await user.type(price, '3.00')
+  setPrice('first', 4)
+  rerender(panel('first'))
+  expect(screen.getByRole('textbox', { name: 'Input price' })).toHaveValue(
+    '3.00'
+  )
+  rerender(panel('second'))
+  expect(screen.queryByRole('textbox', { name: 'Input price' })).toBeNull()
+  setPrice('second', 5)
+  rerender(panel('second'))
+  expect(
+    await screen.findByRole('textbox', { name: 'Input price' })
+  ).toHaveValue('5')
+})
+
 it.each(['none', 'standard', 'claude_ttl', 'openai_ttl'] as const)(
   'uses the %s cache profile consistently in current billing and draft previews',
   async (mode) => {

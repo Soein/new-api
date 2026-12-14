@@ -357,7 +357,8 @@ export function DynamicPricingBreakdown({
     const usedLegacyTraceIndexes = new Set<number>()
     let namedRuleIndex = 0
 
-    let parsedRules = (expressionRules || []).map((group) => {
+    let parsedRules: RequestRuleGroup[] = []
+    for (const group of expressionRules ?? []) {
       if (group.name) {
         const currentNamedRuleIndex = namedRuleIndex
         namedRuleIndex += 1
@@ -366,15 +367,22 @@ export function DynamicPricingBreakdown({
             rule.index === currentNamedRuleIndex ||
             (rule.index == null && rule.name === group.name)
         )
-        if (!matchedRule) return group
-        return {
-          ...group,
-          matched: true,
-          multiplier: String(matchedRule.multiplier),
-        }
+        parsedRules.push(
+          matchedRule
+            ? {
+                ...group,
+                matched: true,
+                multiplier: String(matchedRule.multiplier),
+              }
+            : group
+        )
+        continue
       }
 
-      if (requestRules == null) return group
+      if (requestRules == null) {
+        parsedRules.push(group)
+        continue
+      }
 
       const groupConditionKey = JSON.stringify(group.conditions)
       const traceIndex = legacyTraceRules.findIndex(
@@ -382,11 +390,13 @@ export function DynamicPricingBreakdown({
           !usedLegacyTraceIndexes.has(index) &&
           JSON.stringify(traceGroup.conditions) === groupConditionKey
       )
-      if (traceIndex < 0) return group
-
-      usedLegacyTraceIndexes.add(traceIndex)
-      return legacyTraceRules[traceIndex]
-    })
+      if (traceIndex < 0) {
+        parsedRules.push(group)
+      } else {
+        usedLegacyTraceIndexes.add(traceIndex)
+        parsedRules.push(legacyTraceRules[traceIndex])
+      }
+    }
 
     legacyTraceRules.forEach((group, index) => {
       if (!usedLegacyTraceIndexes.has(index)) parsedRules.push(group)

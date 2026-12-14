@@ -18,7 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -329,16 +336,15 @@ export function PasskeySection(props: PasskeySectionProps) {
     }
   }
 
+  const submitForm = (event?: SyntheticEvent) =>
+    form.handleSubmit(onSubmit)(event)
   const removedDomains = pendingDomainChange?.preview.removed_rp_ids ?? []
 
   return (
     <SettingsSection title={t('Passkey Authentication')}>
       <Form {...form}>
-        <SettingsForm onSubmit={form.handleSubmit(onSubmit)}>
-          <SettingsPageFormActions
-            onSave={form.handleSubmit(onSubmit)}
-            isSaving={isSaving}
-          />
+        <SettingsForm onSubmit={submitForm}>
+          <SettingsPageFormActions onSave={submitForm} isSaving={isSaving} />
           <FormField
             control={form.control}
             name='passkey.enabled'

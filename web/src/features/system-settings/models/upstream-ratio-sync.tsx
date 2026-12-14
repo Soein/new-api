@@ -112,7 +112,7 @@ export function UpstreamRatioSync() {
   const [channelDialogOpen, setChannelDialogOpen] = useState(false)
   const [conflictDialogOpen, setConflictDialogOpen] = useState(false)
   const [selectedChannelIds, setSelectedChannelIds] = useState<number[]>([])
-  const [channelEndpoints, setChannelEndpoints] = useState<
+  const [endpointOverrides, setEndpointOverrides] = useState<
     Record<number, string>
   >({})
   const [differences, setDifferences] = useState<DifferencesMap>({})
@@ -160,16 +160,13 @@ export function UpstreamRatioSync() {
     enabled: channelDialogOpen,
   })
   const channels = useMemo(() => channelsData?.data ?? [], [channelsData?.data])
-  useEffect(() => {
-    if (!channels.length) return
-    setChannelEndpoints((previous) => {
-      const next = { ...previous }
-      for (const channel of channels) {
-        next[channel.id] ??= getDefaultEndpointForChannel(channel)
-      }
-      return next
-    })
-  }, [channels])
+  const channelEndpoints = useMemo(() => {
+    const endpoints = { ...endpointOverrides }
+    for (const channel of channels) {
+      endpoints[channel.id] ??= getDefaultEndpointForChannel(channel)
+    }
+    return endpoints
+  }, [channels, endpointOverrides])
   const adjustedPrices = useMemo(
     () =>
       Object.fromEntries(
@@ -590,7 +587,7 @@ export function UpstreamRatioSync() {
         selectedChannelIds={selectedChannelIds}
         onSelectedChannelIdsChange={setSelectedChannelIds}
         channelEndpoints={channelEndpoints}
-        onChannelEndpointsChange={setChannelEndpoints}
+        onChannelEndpointsChange={setEndpointOverrides}
         onConfirm={handleConfirmChannelSelection}
       />
       <ConflictConfirmDialog

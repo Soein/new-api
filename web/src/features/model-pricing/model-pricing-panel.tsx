@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -57,62 +57,8 @@ export function ModelPricingPanel(props: {
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const { t } = useTranslation()
-  const currencyConfig = useSystemConfigStore((state) => state.config.currency)
-  const currencyPreference = usePricingPreferencesStore(
-    (state) => state.currency
-  )
   const canEdit = useCanEditModelPricing()
   const query = useModelPricing([props.modelName], Boolean(props.modelName))
-  const save = useSaveModelPricing()
-  const [entry, setEntry] = useState<ModelPricingEntry | null>(null)
-  const [resetOpen, setResetOpen] = useState(false)
-  const editor = useRef<ModelPricingEditorPanelHandle>(null)
-  const editData = useMemo(() => {
-    if (!entry) return null
-    const values = { ...entry.configured }
-    if (entry.effective['billing_setting.billing_mode'] === 'tiered_expr') {
-      values['billing_setting.billing_mode'] = 'tiered_expr'
-      values['billing_setting.billing_expr'] =
-        entry.effective['billing_setting.billing_expr']
-    }
-    return pricingRow(entry.model_name, values)
-  }, [entry])
-
-  useEffect(() => {
-    const loaded = query.data?.entries.find(
-      (item) => item.model_name === props.modelName
-    )
-    if (loaded && (!entry || entry.model_name !== props.modelName)) {
-      setEntry(loaded)
-    }
-  }, [query.data, entry, props.modelName])
-
-  const persist = async (reset = false) => {
-    if (!entry) return
-    try {
-      const draft = reset ? null : await editor.current?.commitDraft()
-      if (!reset && !draft) return
-      await save.mutateAsync([
-        {
-          model_name: entry.model_name,
-          expected_version: entry.version,
-          pricing: draft ? pricingFromDraft(draft) : {},
-          reset,
-        },
-      ])
-      const refreshed = await query.refetch()
-      setEntry(
-        refreshed.data?.entries.find(
-          (item) => item.model_name === props.modelName
-        ) ?? null
-      )
-      setResetOpen(false)
-      toast.success(t('Model pricing saved'))
-    } catch (error) {
-      handleServerError(error)
-    }
-  }
-
   if (!canEdit) {
     return (
       <div className='text-muted-foreground p-6 text-sm'>
@@ -128,7 +74,68 @@ export function ModelPricingPanel(props: {
       />
     )
   }
-  if (!editData || !entry) return <LoadingState />
+  const matchesModel = (entry: ModelPricingEntry) =>
+    entry.model_name === props.modelName
+  const loaded = query.data?.entries.find(matchesModel)
+  if (!loaded) return <LoadingState />
+  return (
+    <ModelPricingDraft
+      key={props.modelName}
+      initialEntry={loaded}
+      onDirtyChange={props.onDirtyChange}
+      reload={async () =>
+        (await query.refetch()).data?.entries.find(matchesModel)
+      }
+    />
+  )
+}
+
+function ModelPricingDraft(props: {
+  initialEntry: ModelPricingEntry
+  onDirtyChange?: (dirty: boolean) => void
+  reload: () => Promise<ModelPricingEntry | undefined>
+}) {
+  const { t } = useTranslation()
+  const currencyConfig = useSystemConfigStore((state) => state.config.currency)
+  const currencyPreference = usePricingPreferencesStore(
+    (state) => state.currency
+  )
+  const save = useSaveModelPricing()
+  // Background refreshes must not replace the version behind an open draft.
+  const [entry, setEntry] = useState(props.initialEntry)
+  const [resetOpen, setResetOpen] = useState(false)
+  const editor = useRef<ModelPricingEditorPanelHandle>(null)
+  const editData = useMemo(() => {
+    const values = { ...entry.configured }
+    if (entry.effective['billing_setting.billing_mode'] === 'tiered_expr') {
+      values['billing_setting.billing_mode'] = 'tiered_expr'
+      values['billing_setting.billing_expr'] =
+        entry.effective['billing_setting.billing_expr']
+    }
+    return pricingRow(entry.model_name, values)
+  }, [entry])
+
+  const persist = async (reset = false) => {
+    try {
+      const draft = reset ? null : await editor.current?.commitDraft()
+      if (!reset && !draft) return
+      await save.mutateAsync([
+        {
+          model_name: entry.model_name,
+          expected_version: entry.version,
+          pricing: draft ? pricingFromDraft(draft) : {},
+          reset,
+        },
+      ])
+      const refreshed = await props.reload()
+      if (refreshed) setEntry(refreshed)
+      setResetOpen(false)
+      toast.success(t('Model pricing saved'))
+    } catch (error) {
+      handleServerError(error)
+    }
+  }
+
   const effectivePricing = modelPricingDisplay(entry)
   const hasSharedAlias = Boolean(
     entry.numeric_model_name && entry.numeric_model_name !== entry.model_name
@@ -254,10 +261,7 @@ export function ModelPricingPanel(props: {
                   variant='outline'
                   size='sm'
                   onClick={async () => {
-                    const refreshed = await query.refetch()
-                    const loaded = refreshed.data?.entries.find(
-                      (item) => item.model_name === props.modelName
-                    )
+                    const loaded = await props.reload()
                     if (loaded) {
                       setEntry(loaded)
                       save.reset()

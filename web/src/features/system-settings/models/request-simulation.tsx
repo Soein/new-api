@@ -141,7 +141,7 @@ export function RequestSimulation(props: RequestSimulationProps) {
         inputError: 'Request headers must be a JSON object with string values.',
       }
     }
-    let now = liveTime === undefined ? new Date() : new Date(liveTime)
+    let now = liveTime === undefined ? undefined : new Date(liveTime)
     if (timeMode === 'fixed') {
       if (
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(
@@ -164,10 +164,13 @@ export function RequestSimulation(props: RequestSimulationProps) {
         }
       }
     }
-    for (const [field, schema] of Object.entries(props.usageSchema ?? {})) {
-      if (schema.type === 'boolean' && typeof usage?.[field] !== 'boolean') {
-        return { inputError: 'Simulation context is missing.' }
-      }
+    if (
+      Object.entries(props.usageSchema ?? {}).some(
+        ([field, schema]) =>
+          schema.type === 'boolean' && typeof usage?.[field] !== 'boolean'
+      )
+    ) {
+      return { inputError: 'Simulation context is missing.' }
     }
     return evaluateBillingExpression(props.expression, {
       imageCount: Number(imageCount),

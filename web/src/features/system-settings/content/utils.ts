@@ -16,6 +16,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+export function parseContentList<T extends { id: number }>(data: string): T[] {
+  try {
+    const parsed = JSON.parse(data || '[]')
+    if (!Array.isArray(parsed)) return []
+    return parsed.map((item, index) => ({
+      ...item,
+      id: item.id || index + 1,
+    }))
+  } catch {
+    return []
+  }
+}
+
 export function formatJsonForEditor(value: string, fallback = '[]') {
   const target = value && value.trim() ? value : fallback
   try {

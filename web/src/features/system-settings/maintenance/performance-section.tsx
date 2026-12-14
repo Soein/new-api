@@ -17,8 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, type SyntheticEvent } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
@@ -52,6 +53,7 @@ import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import {
   SettingsForm,
@@ -188,7 +190,19 @@ type PerformanceStats = {
 export function PerformanceSection(props: Props) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
-  const [stats, setStats] = useState<PerformanceStats | null>(null)
+  const { data: stats = null, refetch: fetchStats } = useQuery({
+    queryKey: ['performance-stats'],
+    queryFn: async () => {
+      const res = await api.get<{ success: boolean; data: PerformanceStats }>(
+        '/api/performance/stats'
+      )
+      return requireServerSuccess(res.data).data
+    },
+    retry: false,
+    gcTime: 0,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  })
 
   const formDefaults = useMemo(
     () => buildFormDefaults(props.defaultValues),
@@ -213,23 +227,6 @@ export function PerformanceSection(props: Props) {
     form.reset(buildFormDefaults(props.defaultValues))
   }, [props.defaultValues, form])
 
-  const fetchStats = useCallback(async () => {
-    try {
-      const res = await api.get('/api/performance/stats')
-      if (res.data.success) {
-        setStats(res.data.data)
-      } else {
-        handleServerError(res.data)
-      }
-    } catch (error) {
-      handleServerError(error)
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchStats()
-  }, [fetchStats])
-
   const onSubmit = async (values: PerfFormValues) => {
     const normalized = normalizeFormValues(values)
     const changedKeys = (
@@ -251,15 +248,18 @@ export function PerformanceSection(props: Props) {
     baselineRef.current = normalized
     baselineSerializedRef.current = JSON.stringify(normalized)
     form.reset(buildFormDefaults(normalized))
-    fetchStats()
+    void fetchStats()
   }
+
+  const submitForm = (event?: SyntheticEvent) =>
+    form.handleSubmit(onSubmit)(event)
 
   const clearDiskCache = async () => {
     try {
       const res = await api.delete('/api/performance/disk_cache')
       if (res.data.success) {
         toast.success(t('Disk cache cleared'))
-        fetchStats()
+        void fetchStats()
       } else {
         handleServerError(res.data)
       }
@@ -273,7 +273,7 @@ export function PerformanceSection(props: Props) {
       const res = await api.post('/api/performance/reset_stats')
       if (res.data.success) {
         toast.success(t('Statistics reset'))
-        fetchStats()
+        void fetchStats()
       } else {
         handleServerError(res.data)
       }
@@ -287,7 +287,7 @@ export function PerformanceSection(props: Props) {
       const res = await api.post('/api/performance/gc')
       if (res.data.success) {
         toast.success(t('GC executed'))
-        fetchStats()
+        void fetchStats()
       } else {
         handleServerError(res.data)
       }
@@ -296,11 +296,14 @@ export function PerformanceSection(props: Props) {
     }
   }
 
-  const diskEnabled = form.watch('performance_setting.disk_cache_enabled')
-  const monitorEnabled = form.watch('performance_setting.monitor_enabled')
-  const maxCacheSizeRaw = form.watch(
-    'performance_setting.disk_cache_max_size_mb'
-  )
+  const [diskEnabled, monitorEnabled, maxCacheSizeRaw] = useWatch({
+    control: form.control,
+    name: [
+      'performance_setting.disk_cache_enabled',
+      'performance_setting.monitor_enabled',
+      'performance_setting.disk_cache_max_size_mb',
+    ],
+  })
   const maxCacheSizeMb =
     typeof maxCacheSizeRaw === 'number'
       ? maxCacheSizeRaw
@@ -326,9 +329,9 @@ export function PerformanceSection(props: Props) {
   return (
     <SettingsSection title={t('Performance Settings')}>
       <Form {...form}>
-        <SettingsForm onSubmit={form.handleSubmit(onSubmit)}>
+        <SettingsForm onSubmit={submitForm}>
           <SettingsPageFormActions
-            onSave={form.handleSubmit(onSubmit)}
+            onSave={submitForm}
             isSaving={updateOption.isPending}
           />
           {/* Disk Cache Settings */}
@@ -546,7 +549,7 @@ export function PerformanceSection(props: Props) {
       <div className='space-y-4'>
         <div className='flex items-center gap-2'>
           <h4 className='font-medium'>{t('Performance Monitor')}</h4>
-          <Button variant='outline' size='sm' onClick={fetchStats}>
+          <Button variant='outline' size='sm' onClick={() => void fetchStats()}>
             {t('Refresh Stats')}
           </Button>
           <AlertDialog>

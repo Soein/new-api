@@ -115,7 +115,7 @@ function UserSubscriptions(props: Props) {
   const { t } = useTranslation()
   const userId = props.user?.id
   const [loading, setLoading] = useState(true)
-  const [creating, setCreating] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [plans, setPlans] = useState<PlanRecord[]>([])
   const [subs, setSubs] = useState<UserSubscriptionRecord[]>([])
   const now =
@@ -123,7 +123,6 @@ function UserSubscriptions(props: Props) {
       subs.map(({ subscription }) => subscription.end_time * 1000 + 1)
     ) / 1000
   const [selectedPlanId, setSelectedPlanId] = useState<string>('')
-  const [resetting, setResetting] = useState(false)
   const [advanceResetTime, setAdvanceResetTime] = useState(true)
   const [resetAction, setResetAction] = useState<{
     planId: number
@@ -176,11 +175,12 @@ function UserSubscriptions(props: Props) {
   }
 
   const handleCreate = async () => {
+    if (saving) return
     if (!props.user?.id || !selectedPlanId) {
       toast.error(t('Please select a subscription plan'))
       return
     }
-    setCreating(true)
+    setSaving(true)
     try {
       const res = await createUserSubscription(props.user.id, {
         plan_id: Number(selectedPlanId),
@@ -195,12 +195,13 @@ function UserSubscriptions(props: Props) {
     } catch (error) {
       handleServerError(error, t('Request failed'))
     } finally {
-      setCreating(false)
+      setSaving(false)
     }
   }
 
   const handleConfirmAction = async () => {
-    if (!confirmAction) return
+    if (saving || !confirmAction) return
+    setSaving(true)
     try {
       if (confirmAction.type === 'invalidate') {
         const res = await invalidateUserSubscription(confirmAction.subId)
@@ -222,13 +223,14 @@ function UserSubscriptions(props: Props) {
     } catch (error) {
       handleServerError(error, t('Operation failed'))
     } finally {
+      setSaving(false)
       setConfirmAction(null)
     }
   }
 
   const handleResetConfirm = async () => {
-    if (!props.user?.id || !resetAction) return
-    setResetting(true)
+    if (saving || !props.user?.id || !resetAction) return
+    setSaving(true)
     try {
       const res = await resetUserSubscriptionsByPlan(props.user.id, {
         plan_id: resetAction.planId,
@@ -247,15 +249,24 @@ function UserSubscriptions(props: Props) {
     } catch (error) {
       handleServerError(error, t('Operation failed'))
     } finally {
-      setResetting(false)
+      setSaving(false)
       setResetAction(null)
     }
   }
 
   return (
     <>
-      <Sheet open={props.open} onOpenChange={props.onOpenChange}>
-        <SheetContent className={sideDrawerContentClassName('sm:max-w-2xl')}>
+      <Sheet
+        open={props.open}
+        onOpenChange={(open) => {
+          // Closing unmounts the form and would allow a second submission.
+          if (!saving) props.onOpenChange(open)
+        }}
+      >
+        <SheetContent
+          className={sideDrawerContentClassName('sm:max-w-2xl')}
+          showCloseButton={!saving}
+        >
           <SheetHeader className={sideDrawerHeaderClassName()}>
             <SheetTitle>{t('User Subscription Management')}</SheetTitle>
             <SheetDescription>
@@ -266,6 +277,7 @@ function UserSubscriptions(props: Props) {
           <div className={sideDrawerFormClassName()}>
             <div className='flex gap-2'>
               <Combobox
+                disabled={saving}
                 options={plans.map((p) => ({
                   value: String(p.plan.id),
                   label: `${p.plan.title} ($${Number(p.plan.price_amount || 0).toFixed(2)})`,
@@ -277,7 +289,7 @@ function UserSubscriptions(props: Props) {
               />
               <Button
                 onClick={handleCreate}
-                disabled={creating || !selectedPlanId}
+                disabled={saving || !selectedPlanId}
               >
                 <Plus className='mr-1 h-4 w-4' />
                 {t('Add subscription')}
@@ -370,7 +382,7 @@ function UserSubscriptions(props: Props) {
                     return (
                       <DataTableRowActionMenu ariaLabel={t('Actions')}>
                         <DropdownMenuItem
-                          disabled={!isActive}
+                          disabled={saving || !isActive}
                           onClick={() => {
                             setAdvanceResetTime(true)
                             setResetAction({
@@ -387,7 +399,7 @@ function UserSubscriptions(props: Props) {
                           </DropdownMenuShortcut>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          disabled={!isActive}
+                          disabled={saving || !isActive}
                           onClick={() =>
                             setConfirmAction({
                               type: 'invalidate',
@@ -403,6 +415,7 @@ function UserSubscriptions(props: Props) {
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                           variant='destructive'
+                          disabled={saving}
                           onClick={() =>
                             setConfirmAction({
                               type: 'delete',
@@ -428,7 +441,8 @@ function UserSubscriptions(props: Props) {
       {confirmAction && (
         <ConfirmDialog
           open
-          onOpenChange={(v) => !v && setConfirmAction(null)}
+          onOpenChange={(v) => !saving && !v && setConfirmAction(null)}
+          isLoading={saving}
           title={
             confirmAction.type === 'invalidate'
               ? t('Confirm invalidate')
@@ -451,18 +465,19 @@ function UserSubscriptions(props: Props) {
       {resetAction && (
         <ConfirmDialog
           open
-          onOpenChange={(v) => !v && setResetAction(null)}
+          onOpenChange={(v) => !saving && !v && setResetAction(null)}
           title={t('Reset subscription quota')}
           desc={t('Reset active {{plan}} subscriptions for this user?', {
             plan: resetAction.planTitle,
           })}
           confirmText={t('Reset quota')}
           handleConfirm={handleResetConfirm}
-          isLoading={resetting}
+          isLoading={saving}
         >
           <label className='flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm'>
             <span>{t('Advance next reset time')}</span>
             <Switch
+              disabled={saving}
               checked={advanceResetTime}
               onCheckedChange={(checked) => setAdvanceResetTime(!!checked)}
               aria-label={t('Advance next reset time')}

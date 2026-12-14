@@ -192,6 +192,7 @@ export function PerformanceSection(props: Props) {
   const updateOption = useUpdateOption()
   const { data: stats = null, refetch: fetchStats } = useQuery({
     queryKey: ['performance-stats'],
+    meta: { redirectOnInternalServerError: false },
     queryFn: async () => {
       const res = await api.get<{ success: boolean; data: PerformanceStats }>(
         '/api/performance/stats'

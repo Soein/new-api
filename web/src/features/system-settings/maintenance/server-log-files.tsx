@@ -84,6 +84,7 @@ export function ServerLogFiles() {
 
   const { data: serverLogInfo = null, refetch: fetchServerLogInfo } = useQuery({
     queryKey: ['server-log-files'],
+    meta: { redirectOnInternalServerError: false },
     queryFn: async () => {
       const res = await api.get<{ success: boolean; data: ServerLogInfo }>(
         '/api/performance/logs'

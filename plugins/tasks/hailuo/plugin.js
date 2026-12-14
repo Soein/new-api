@@ -8,11 +8,20 @@ const VIDEO_SECONDS_FIELD = {
 
 const RESOLUTION_DESCRIPTION = { en: "Output video resolution", zh: "输出视频分辨率" };
 
-// MiniMax-H3 allows duration 4 to 15 and renders 768P or 2K.
+// The /v2 models share these limits across request building, usage profiles
+// and polling. Keep the reservation fallback last for each model.
+// https://platform.minimax.io/docs/api-reference/video-generation-v2-create
+const H3_MODEL = "MiniMax-H3";
+const H3_SPECS = {
+  "MiniMax-H3": { minDuration: 4, resolutions: ["480P", "768P", "2K"] },
+  "MiniMax-H3-Max": { minDuration: 5, resolutions: ["480P", "768P"] },
+};
+const H3_MODELS = Object.keys(H3_SPECS);
+
 const H3_USAGE_SCHEMA = {
   seconds: VIDEO_SECONDS_FIELD,
   resolution: {
-    enum: ["768P", "2K"],
+    enum: H3_SPECS[H3_MODEL].resolutions,
     description: RESOLUTION_DESCRIPTION,
   },
   // Input image count (estimated at submit, actual on completion).
@@ -29,10 +38,9 @@ const H3_USAGE_SCHEMA = {
   },
 };
 
-// MiniMax-H3-Max allows duration 5 to 15 and renders 480P or 768P.
 const H3_MAX_USAGE_SCHEMA = Object.assign({}, H3_USAGE_SCHEMA, {
   resolution: {
-    enum: ["480P", "768P"],
+    enum: H3_SPECS["MiniMax-H3-Max"].resolutions,
     description: RESOLUTION_DESCRIPTION,
   },
 });
@@ -61,15 +69,6 @@ const HAILUO_01_USAGE_SCHEMA = {
   seconds: VIDEO_SECONDS_FIELD,
 };
 
-// MiniMax serves MiniMax-H3 on its /v2 video API and every other model on /v1.
-const H3_MODEL = "MiniMax-H3";
-// The models of that API, their resolutions from the cheapest to the dearest
-// (platform.minimax.io/docs/api-reference/video-generation-v2-create).
-const H3_SPECS = {
-  "MiniMax-H3": { minDuration: 4, resolutions: ["768P", "2K"] },
-  "MiniMax-H3-Max": { minDuration: 5, resolutions: ["480P", "768P"] },
-};
-const H3_MODELS = Object.keys(H3_SPECS);
 const V1_MODELS = [
   "MiniMax-Hailuo-2.3",
   "MiniMax-Hailuo-2.3-Fast",
@@ -104,7 +103,7 @@ export const meta = {
     en: "MiniMax Hailuo video generation (text-to-video, image-to-video, and MiniMax-H3 multimodal reference)",
     zh: "MiniMax 海螺视频生成（文生视频、图生视频、MiniMax-H3 多模态参考生视频）",
   },
-  version: "1.5.0",
+  version: "1.5.1",
   author: { name: "QuantumNous" },
   channelTypes: [35],
   models: H3_MODELS.concat(V1_MODELS),
@@ -125,6 +124,7 @@ export const meta = {
     { label: "02 512P 6s", facts: { seconds: 6, resolution: "512P", input_images: 0, input_video_seconds: 0 } },
     { label: "02 512P 10s", facts: { seconds: 10, resolution: "512P", input_images: 0, input_video_seconds: 0 } },
     { label: "01-series 720P 6s", facts: { seconds: 6, resolution: "720P", input_images: 0, input_video_seconds: 0 } },
+    { label: "H3 480P 5s", facts: { seconds: 5, resolution: "480P", input_images: 0, input_video_seconds: 0 } },
     { label: "H3 768P 5s", facts: { seconds: 5, resolution: "768P", input_images: 0, input_video_seconds: 0 } },
     { label: "H3 2K 5s · 9 images", facts: { seconds: 5, resolution: "2K", input_images: 9, input_video_seconds: 0 } },
     { label: "H3 2K 5s · input video", facts: { seconds: 5, resolution: "2K", input_images: 0, input_video_seconds: 15 } },
@@ -134,6 +134,7 @@ export const meta = {
       models: ["MiniMax-H3"],
       schema: H3_USAGE_SCHEMA,
       examples: [
+        { label: "H3 480P 5s", facts: { seconds: 5, resolution: "480P", input_images: 0, input_video_seconds: 0 } },
         { label: "H3 768P 5s", facts: { seconds: 5, resolution: "768P", input_images: 0, input_video_seconds: 0 } },
         { label: "H3 2K 5s", facts: { seconds: 5, resolution: "2K", input_images: 0, input_video_seconds: 0 } },
         { label: "H3 2K 5s · 9 images", facts: { seconds: 5, resolution: "2K", input_images: 9, input_video_seconds: 0 } },
@@ -288,7 +289,6 @@ function hasHailuoImage(req, hasInputReferenceFile) {
   );
 }
 
-const H3_MIN_DURATION = 4;
 const H3_MAX_DURATION = 15;
 const H3_DEFAULT_DURATION = 5;
 const H3_MAX_FRAME_IMAGES = 2;
@@ -298,13 +298,13 @@ const H3_MAX_REFERENCE_AUDIOS = 3;
 const H3_MAX_INPUT_VIDEO_SECONDS = 15;
 
 // MiniMax-H3 speaks the /v2 video generation contract: a multimodal `content`
-// array instead of flat frame fields, an explicit `ratio`, 768P/2K resolutions,
+// array instead of flat frame fields, an explicit `ratio`,
 // a task id path parameter on query, and a `{task: {...}}` query envelope.
 function isH3(model) {
   return H3_MODELS.includes(model);
 }
 
-// MiniMax-H3 renders 4 to 15 seconds; the host protocols default to 5.
+// The host protocols default to 5 seconds on both H3 models.
 function h3Duration(raw, model) {
   if (raw === undefined || raw === null || raw === "") return H3_DEFAULT_DURATION;
   const seconds = Number(raw);
@@ -850,22 +850,35 @@ export function buildContentRequest(ctx) {
   return { url: url, method: "GET", credentialless: true };
 }
 
-export function extractUsageOnComplete(_task, _taskResult, body) {
+// Match UsageForModels: the mapped upstream profile takes precedence over
+// the client name. Older tasks without either use the full /v2 range.
+function h3CompletionSpec(ctx) {
+  for (const candidate of [ctx && ctx.upstreamModel, ctx && ctx.model]) {
+    const name = trimmed(candidate).toLowerCase();
+    for (const model of H3_MODELS) {
+      if (model.toLowerCase() === name) return H3_SPECS[model];
+    }
+  }
+  return H3_SPECS[H3_MODEL];
+}
+
+export function extractUsageOnComplete(ctx, _taskResult, body) {
   const h3Task = h3QueryTask(body);
   if (h3Task) {
+    const spec = h3CompletionSpec(ctx);
     const resolution = trimmed(h3Task.resolution).toUpperCase();
     const facts = {};
-    if (["480P", "768P", "2K"].includes(resolution)) facts.resolution = resolution;
+    if (spec.resolutions.includes(resolution)) facts.resolution = resolution;
     const usage = h3Task.usage && typeof h3Task.usage === "object" && !Array.isArray(h3Task.usage) ? h3Task.usage : {};
     const fields = [
-      { key: "seconds", value: usage.output_seconds, minimum: H3_MIN_DURATION, maximum: H3_MAX_DURATION, integer: false },
+      { key: "seconds", value: usage.output_seconds, minimum: spec.minDuration, maximum: H3_MAX_DURATION, integer: false },
       { key: "input_images", value: usage.input_image_count, minimum: 0, maximum: H3_MAX_REFERENCE_IMAGES, integer: true },
       { key: "input_video_seconds", value: usage.input_seconds, minimum: 0, maximum: H3_MAX_INPUT_VIDEO_SECONDS, integer: false },
     ];
     // Omit malformed or out-of-contract upstream values so settlement keeps
     // the bounded submission estimate instead of accepting a new multiplier.
     for (const field of fields) {
-      if (field.value === undefined || field.value === null || field.value === "") continue;
+      if (typeof field.value !== "number" && (typeof field.value !== "string" || !field.value.trim())) continue;
       const value = Number(field.value);
       if (!Number.isFinite(value) || value < field.minimum || value > field.maximum || (field.integer && !Number.isInteger(value))) continue;
       facts[field.key] = value;

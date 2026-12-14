@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	builtinplugins "github.com/QuantumNous/new-api/plugins"
 	"github.com/QuantumNous/new-api/relay/channel"
@@ -61,7 +62,7 @@ func TestHailuoUsageProfilesPerModel(t *testing.T) {
 		{
 			models:      []string{"MiniMax-H3"},
 			fields:      []string{"input_images", "input_video_seconds", "resolution", "seconds"},
-			resolutions: []string{"768P", "2K"},
+			resolutions: []string{"480P", "768P", "2K"},
 		},
 		{
 			models:      []string{"MiniMax-H3-Max"},
@@ -216,6 +217,12 @@ func TestHailuoH3BuildSubmitRequest(t *testing.T) {
 			wantAction: "text_to_video",
 		},
 		{
+			name:       "480P resolution from metadata",
+			request:    map[string]any{"prompt": "p", "duration": 4, "metadata": map[string]any{"resolution": "480p"}},
+			wantBody:   `{"model":"MiniMax-H3","content":[{"type":"text","text":"p"}],"resolution":"480P","duration":4,"ratio":"16:9"}`,
+			wantAction: "text_to_video",
+		},
+		{
 			name:       "2K resolution from size",
 			request:    map[string]any{"prompt": "p", "duration": 15, "size": "2K"},
 			wantBody:   `{"model":"MiniMax-H3","content":[{"type":"text","text":"p"}],"resolution":"2K","duration":15,"ratio":"16:9"}`,
@@ -349,7 +356,7 @@ func TestHailuoH3RejectsOutOfContractRequests(t *testing.T) {
 		{"duration below the minimum", map[string]any{"prompt": "p", "duration": 3}, "duration must be an integer between 4 and 15"},
 		{"duration above the maximum", map[string]any{"prompt": "p", "duration": 16}, "duration must be an integer between 4 and 15"},
 		{"fractional duration", map[string]any{"prompt": "p", "duration": 5.5}, "duration must be an integer between 4 and 15"},
-		{"unsupported resolution", map[string]any{"prompt": "p", "size": "1080P"}, "resolution must be 768P or 2K"},
+		{"unsupported resolution", map[string]any{"prompt": "p", "size": "1080P"}, "resolution must be 480P or 768P or 2K"},
 		{"too many frame images", map[string]any{"prompt": "p", "images": []any{"a.png", "b.png", "c.png"}}, "at most 2 frame images"},
 		{"media without text", map[string]any{"images": []any{"a.png"}}, "requires a non-empty text item"},
 		{"content is not an array", map[string]any{"prompt": "p", "metadata": map[string]any{"content": "nope"}}, "metadata.content must be an array"},
@@ -410,6 +417,9 @@ func TestHailuoH3RejectsOutOfContractRequests(t *testing.T) {
 		wantErr string
 	}{
 		{"H3-Max duration below its minimum", map[string]any{"prompt": "p", "duration": 4}, "MiniMax-H3-Max duration must be an integer between 5 and 15"},
+		{"H3-Max native duration below its minimum", map[string]any{"vendorBody": map[string]any{
+			"model": "MiniMax-H3-Max", "duration": 4, "resolution": "480P", "content": []any{map[string]any{"type": "text", "text": "p"}},
+		}}, "MiniMax-H3-Max duration must be an integer between 5 and 15"},
 		{"H3-Max does not render 2K", map[string]any{"prompt": "p", "size": "2K"}, "MiniMax-H3-Max resolution must be 480P or 768P"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -571,9 +581,10 @@ func TestHailuoExtractUsageFacts(t *testing.T) {
 func TestHailuoH3CompletionUsageFacts(t *testing.T) {
 	plugin := loadHailuoPlugin(t)
 	testCases := []struct {
-		name string
-		body string
-		want map[string]any
+		name     string
+		upstream string
+		body     string
+		want     map[string]any
 	}{
 		{
 			name: "actual usage replaces submission estimates",
@@ -586,9 +597,22 @@ func TestHailuoH3CompletionUsageFacts(t *testing.T) {
 			want: map[string]any{"seconds": float64(4), "resolution": "768P", "input_images": float64(0), "input_video_seconds": float64(0)},
 		},
 		{
-			name: "H3-Max settles at 480P",
-			body: `{"task":{"id":"1","status":"succeeded","resolution":"480P","usage":{"output_seconds":5,"input_seconds":0,"input_image_count":0}}}`,
-			want: map[string]any{"seconds": float64(5), "resolution": "480P", "input_images": float64(0), "input_video_seconds": float64(0)},
+			name:     "H3-Max settles at 480P",
+			upstream: "MiniMax-H3-Max",
+			body:     `{"task":{"id":"1","status":"succeeded","resolution":"480P","usage":{"output_seconds":5,"input_seconds":0,"input_image_count":0}}}`,
+			want:     map[string]any{"seconds": float64(5), "resolution": "480P", "input_images": float64(0), "input_video_seconds": float64(0)},
+		},
+		{
+			name:     "H3-Max discards unsupported 2K and four seconds without losing input usage",
+			upstream: "MiniMax-H3-Max",
+			body:     `{"task":{"id":"1","status":"succeeded","resolution":"2K","usage":{"output_seconds":4,"input_seconds":7.5,"input_image_count":0}}}`,
+			want:     map[string]any{"input_images": float64(0), "input_video_seconds": float64(7.5)},
+		},
+		{
+			name:     "mapped H3-Max honors its minimum and ignores malformed input quantities",
+			upstream: "minimax-h3-max",
+			body:     `{"task":{"id":"1","status":"succeeded","resolution":"768P","usage":{"output_seconds":4,"input_seconds":false,"input_image_count":[]}}}`,
+			want:     map[string]any{"resolution": "768P"},
 		},
 		{
 			name: "zero output cannot erase the submission reservation",
@@ -610,20 +634,78 @@ func TestHailuoH3CompletionUsageFacts(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			var body any
 			require.NoError(t, common.UnmarshalJsonStr(testCase.body, &body))
-			assert.Equal(t, testCase.want, callHailuoHook(t, plugin, "extractUsageOnComplete", nil, nil, body))
+			task := &model.Task{Properties: model.Properties{OriginModelName: "MiniMax-H3", UpstreamModelName: testCase.upstream}}
+			ctx := map[string]any{"model": task.Properties.OriginModelName, "upstreamModel": task.Properties.UpstreamModelName}
+			assert.Equal(t, testCase.want, callHailuoHook(t, plugin, "extractUsageOnComplete", ctx, nil, body))
+			result, err := taskplugin.New(plugin).ParseTaskResult(task, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header)}, []byte(testCase.body))
+			require.NoError(t, err)
+			assert.Equal(t, testCase.want, result.UsageFacts)
 		})
 	}
+}
 
-	t.Run("polling adaptor carries actual facts into task settlement", func(t *testing.T) {
-		adaptor := taskplugin.New(plugin)
-		result, err := adaptor.ParseTaskResult(&model.Task{}, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header)}, []byte(
-			`{"task":{"id":"1","status":"succeeded","resolution":"2K","usage":{"output_seconds":5,"input_seconds":7.5,"input_image_count":6}}}`,
-		))
-		require.NoError(t, err)
-		assert.Equal(t, map[string]any{
-			"seconds": float64(5), "resolution": "2K", "input_images": float64(6), "input_video_seconds": float64(7.5),
-		}, result.UsageFacts)
-	})
+func TestHailuoH3NativeUsageSettlement(t *testing.T) {
+	plugin := loadHailuoPlugin(t)
+	for _, name := range []string{"MiniMax-H3", "MiniMax-H3-Max"} {
+		t.Run(name, func(t *testing.T) {
+			body := map[string]any{
+				"model": name, "duration": 8, "resolution": "480P", "ratio": "16:9",
+				"content": []any{
+					map[string]any{"type": "text", "text": "p"},
+					map[string]any{"type": "video_url", "role": "reference_video", "video_url": map[string]any{"url": "https://cdn.example/ref.mp4"}},
+				},
+			}
+			decoded, err := plugin.Engine.CallPath(t.Context(), "native", []string{"createH3Task"}, map[string]any{"body": map[string]any{"kind": "json", "value": body}})
+			require.NoError(t, err)
+			intent := decodePluginValue(t, decoded)
+			info := &relaycommon.RelayInfo{
+				ChannelMeta:     &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeTaskPlugin, ApiKey: "test-ak", ChannelBaseUrl: "https://api.minimax.example", UpstreamModelName: name},
+				OriginModelName: name,
+				TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_public", Action: "image_to_video"},
+			}
+			adaptor := taskplugin.New(plugin)
+			adaptor.Init(info)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v2/video_generation", nil)
+			c.Set("task_request", intent["requestBody"])
+			require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+			reader, err := adaptor.BuildRequestBody(c, info)
+			require.NoError(t, err)
+			var sent map[string]any
+			require.NoError(t, common.DecodeJson(reader, &sent))
+			assert.Equal(t, decodePluginValue(t, body), sent)
+			reserved, err := adaptor.ExtractUsageFactsValidated(c, info)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{
+				"seconds": float64(8), "resolution": "480P", "input_images": float64(0), "input_video_seconds": float64(15),
+			}, reserved)
+
+			task := &model.Task{
+				TaskID: "task_public", Action: info.Action,
+				Properties:  model.Properties{OriginModelName: name, UpstreamModelName: name},
+				PrivateData: model.TaskPrivateData{UpstreamTaskID: "1"},
+			}
+			result, err := adaptor.ParseTaskResult(task, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header)}, []byte(
+				`{"task":{"id":"1","status":"succeeded","resolution":"480P","usage":{"output_seconds":5,"input_seconds":7.5,"input_image_count":0}}}`,
+			))
+			require.NoError(t, err)
+			require.Equal(t, "SUCCESS", result.Status)
+			assert.Equal(t, map[string]any{
+				"seconds": float64(5), "resolution": "480P", "input_images": float64(0), "input_video_seconds": float64(7.5),
+			}, result.UsageFacts)
+
+			// An existing expression without a 480P tier still applies its
+			// configured fallback to the measured seconds.
+			const expr = `u("resolution") == "2K" ? tier("2K", 2 * u("seconds")) : tier("base", u("seconds") + u("input_video_seconds"))`
+			settled, _, err := service.EvaluateTaskCompletionUsage(&billingexpr.BillingSnapshot{
+				ModelName: name, ExprString: expr, ExprHash: billingexpr.ExprHashString(expr),
+				GroupRatio: 1, QuotaPerUnit: 2, TaskUsageBilling: true, UsageFacts: reserved,
+			}, result.UsageFacts)
+			require.NoError(t, err)
+			assert.Equal(t, "base", settled.MatchedTier)
+			assert.Equal(t, 25, settled.ActualQuotaAfterGroup) // (5 + 7.5) × 2
+		})
+	}
 }
 
 // The /v2 result is a public CDN URL, so its artifact is proxied without
